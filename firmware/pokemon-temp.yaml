@@ -1,0 +1,186 @@
+# reTerminal Sticky: a Pokémon that shows the room temperature.
+# Build and flash with `make flash` (first time, over USB) or `make ota` (afterwards, over Wi-Fi).
+
+esphome:
+  name: sticky
+  friendly_name: reTerminal Sticky
+
+esp32:
+  variant: esp32s3
+  # The chip has 32MB, but ESPHome OTA only supports up to 16MB without experimental IDF features.
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+
+wifi:
+  networks:
+    - ssid: Meterkast
+      password: !secret wifi_meterkast_password
+    - ssid: VinkMesh
+      password: !secret wifi_vinkmesh_password
+  # With no known network in range, the device opens this AP so you can enter new credentials.
+  ap:
+    ssid: Sticky Setup
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+web_server:
+  port: 80
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Amsterdam
+
+# The power latch: keeps the board powered on battery after the AI button is released.
+switch:
+  - platform: gpio
+    id: power_hold
+    pin: { number: GPIO45, ignore_strapping_warning: true }
+    restore_mode: ALWAYS_ON
+    internal: true
+  - platform: gpio
+    id: power_lock
+    pin: { number: GPIO46, ignore_strapping_warning: true }
+    restore_mode: ALWAYS_ON
+    internal: true
+
+spi:
+  clk_pin: GPIO13
+  mosi_pin: GPIO14
+  miso_pin: GPIO12
+
+i2c:
+  sda: GPIO1
+  scl: { number: GPIO0, ignore_strapping_warning: true }
+
+sensor:
+  - platform: sht4x
+    address: 0x44
+    update_interval: 60s
+    temperature:
+      id: temperature
+      name: Temperature
+      # Redraw only when the reading has moved enough to matter: each redraw is a full e-paper refresh.
+      on_value:
+        - lambda: |-
+            static float shown = NAN;
+            if (std::isnan(shown) || fabsf(x - shown) >= 0.3f) {
+              shown = x;
+              id(epaper).update();
+            }
+    humidity:
+      id: humidity
+      name: Humidity
+
+binary_sensor:
+  - platform: gpio
+    id: ai_button
+    pin: { number: GPIO4, inverted: true, mode: { input: true, pullup: true } }
+    on_press:
+      - component.update: epaper
+
+# Official artwork from PokéAPI, downloaded once at build time and cached by ESPHome.
+image:
+  - id: pk_spheal
+    platform: file
+    type: GRAYSCALE
+    transparency: alpha_channel
+    resize: 340x340
+    file: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/363.png"
+  - id: pk_piplup
+    platform: file
+    type: GRAYSCALE
+    transparency: alpha_channel
+    resize: 340x340
+    file: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/393.png"
+  - id: pk_bulbasaur
+    platform: file
+    type: GRAYSCALE
+    transparency: alpha_channel
+    resize: 340x340
+    file: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png"
+  - id: pk_pikachu
+    platform: file
+    type: GRAYSCALE
+    transparency: alpha_channel
+    resize: 340x340
+    file: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png"
+  - id: pk_charmander
+    platform: file
+    type: GRAYSCALE
+    transparency: alpha_channel
+    resize: 340x340
+    file: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/4.png"
+  - id: pk_charizard
+    platform: file
+    type: GRAYSCALE
+    transparency: alpha_channel
+    resize: 340x340
+    file: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png"
+
+font:
+  - file: "gfonts://Inter@700"
+    id: font_temp
+    size: 150
+    glyphs: "-0123456789.°"
+  - file: "gfonts://Press Start 2P"
+    id: font_pixel
+    size: 26
+    glyphs: " !%',.:-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+  - file: "gfonts://Press Start 2P"
+    id: font_small
+    size: 14
+    glyphs: " %.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+display:
+  - platform: epaper_spi
+    id: epaper
+    model: seeed-reterminal-sticky-gray4
+    temperature_sensor: temperature
+    # Redraws are triggered by the temperature sensor and the AI button.
+    update_interval: never
+    lambda: |-
+      struct Mon { float below; esphome::image::Image *img; const char *name; const char *line; };
+      static const Mon mons[] = {
+        {15.0f, id(pk_spheal),     "SPHEAL",     "Brr! Too cold."},
+        {18.0f, id(pk_piplup),     "PIPLUP",     "A bit chilly."},
+        {21.0f, id(pk_bulbasaur),  "BULBASAUR",  "Nice and fresh."},
+        {24.0f, id(pk_pikachu),    "PIKACHU",    "Just right!"},
+        {27.0f, id(pk_charmander), "CHARMANDER", "Getting warm."},
+        {INFINITY, id(pk_charizard), "CHARIZARD", "It's hot in here!"},
+      };
+
+      const float t = id(temperature).state;
+      const float h = id(humidity).state;
+      it.fill(Color::WHITE);
+
+      if (std::isnan(t)) {
+        it.print(400, 240, id(font_pixel), Color::BLACK, TextAlign::CENTER, "Waiting for sensor...");
+        return;
+      }
+
+      const Mon *m = &mons[0];
+      for (const auto &mon : mons) { m = &mon; if (t < mon.below) break; }
+
+      it.image(30, 70, m->img);
+      it.printf(590, 170, id(font_temp), Color::BLACK, TextAlign::CENTER, "%.1f°", t);
+      it.print(590, 290, id(font_pixel), Color::BLACK, TextAlign::CENTER, m->name);
+      it.print(590, 340, id(font_small), Color::BLACK, TextAlign::CENTER, m->line);
+      if (!std::isnan(h))
+        it.printf(590, 390, id(font_small), Color::BLACK, TextAlign::CENTER, "Humidity %.0f%%", h);
+
+      auto now = id(sntp_time).now();
+      if (now.is_valid())
+        it.strftime(780, 460, id(font_small), Color::BLACK, TextAlign::BOTTOM_RIGHT, "%H:%M", now);

@@ -1,0 +1,6 @@
+firmware/secrets.yaml
+firmware/.esphome/
+.esphome/
+backups/
+*.bin
+firmware/.gitignore
