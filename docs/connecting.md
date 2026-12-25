@@ -4,10 +4,10 @@
 
 The USB-C port goes to a **CH343P USB-UART bridge**, not to the ESP32-S3's native USB. This matters in two ways:
 
-1. **Use a data cable.** If the Mac lists no new USB device at all (`ioreg -p IOUSB` or System Information → USB), the cable is probably charge-only. A powered-off Sticky still shows the CH343P, because the bridge runs on USB power.
-2. **Plug it straight into the Mac** while debugging. Some docks and hubs drop the bridge.
+1. **Use a data cable.** The CH343P runs on USB VBUS, and per the schematic USB power also switches the board's 3.3 V rail on. So any working data connection should make a new USB device appear (`ioreg -p IOUSB`, or System Information → USB). If nothing appears, suspect the cable first: many USB-C cables are charge-only.
+2. **Plug it straight into the Mac** while debugging, not through a dock or hub.
 
-To power the device on, hold the **AI button** (top) for about 3 s.
+On battery, hold the **AI button** (top) for about 3 s to power it on.
 
 The serial port appears as one of these:
 
@@ -18,9 +18,9 @@ The serial port appears as one of these:
 
 ## Download mode
 
-No button combination is needed. esptool resets the ESP32-S3 into its ROM bootloader through the bridge's DTR/RTS lines. `make info` checks that this works: it prints the flash chip ID and the security state, which should show secure boot and flash encryption both disabled.
+The [schematic](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/main/hardware/schematics) (sheet 8) shows the standard two-transistor auto-reset circuit: the CH343P's DTR# and RTS# drive CHIP_PU (reset) and GPIO0 (boot). This means esptool can put the ESP32-S3 into its ROM bootloader without you pressing any buttons. There is no BOOT button.
 
-Seeed doesn't document a manual boot-mode method. If auto-reset fails, check BOOT/GPIO0 in the [schematic](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/main/hardware/schematics) before trying button combinations.
+`make info` checks that this works. It prints the flash chip ID and the security state, which should show secure boot and flash encryption both disabled.
 
 ## Wi-Fi
 
@@ -34,7 +34,9 @@ With no known network in range, it opens the access point `Sticky Setup`. The pa
 
 ## Power
 
-GPIO45 (power hold) and GPIO46 (power lock) must be driven HIGH, or the board switches off on battery as soon as the AI button is released. The firmware does this at boot. GPIO9 reads HIGH when USB power is present.
+On battery, the AI button switches the 3.3 V rail on only while it is held down. To keep it on, firmware latches it with a 74AHC1G79 flip-flop (schematic sheet 6): drive GPIO45 (PWR_HOLD, the D input) HIGH, then give GPIO46 (PWR_LOCK, the clock) a rising edge. The flip-flop runs on the 3.3 V rail it keeps enabled, so the latch survives ESP32 resets such as an OTA update. To power off, clock in a LOW. The firmware latches the rail at boot.
+
+On USB, the rail is on regardless. GPIO9 reads HIGH when USB power is present.
 
 ## Pin map
 

@@ -43,7 +43,8 @@ time:
     id: sntp_time
     timezone: Europe/Amsterdam
 
-# The power latch: keeps the board powered on battery after the AI button is released.
+# Power latch (74AHC1G79 flip-flop): a rising edge on GPIO46 latches GPIO45 into the 3V3 enable, which keeps the
+# board on after the AI button is released, also across resets. Order matters: hold HIGH first, then lock.
 switch:
   - platform: gpio
     id: power_hold
@@ -72,17 +73,19 @@ sensor:
     temperature:
       id: temperature
       name: Temperature
-      # Redraw only when the reading has moved enough to matter: each redraw is a full e-paper refresh.
-      on_value:
-        - lambda: |-
-            static float shown = NAN;
-            if (std::isnan(shown) || fabsf(x - shown) >= 0.3f) {
-              shown = x;
-              id(epaper).update();
-            }
     humidity:
       id: humidity
       name: Humidity
+      # Humidity is published right after temperature, so both are fresh here. Redraw only when the temperature
+      # has moved enough to matter: each redraw is a full e-paper refresh.
+      on_value:
+        - lambda: |-
+            static float shown = NAN;
+            const float t = id(temperature).state;
+            if (std::isnan(shown) || fabsf(t - shown) >= 0.3f) {
+              shown = t;
+              id(epaper).update();
+            }
 
 binary_sensor:
   - platform: gpio
@@ -142,7 +145,7 @@ font:
   - file: "gfonts://Press Start 2P"
     id: font_small
     size: 14
-    glyphs: " %.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    glyphs: " !%',.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 display:
   - platform: epaper_spi
@@ -165,11 +168,7 @@ display:
       const float t = id(temperature).state;
       const float h = id(humidity).state;
       it.fill(Color::WHITE);
-
-      if (std::isnan(t)) {
-        it.print(400, 240, id(font_pixel), Color::BLACK, TextAlign::CENTER, "Waiting for sensor...");
-        return;
-      }
+      if (std::isnan(t)) return;
 
       const Mon *m = &mons[0];
       for (const auto &mon : mons) { m = &mon; if (t < mon.below) break; }
@@ -183,4 +182,4 @@ display:
 
       auto now = id(sntp_time).now();
       if (now.is_valid())
-        it.strftime(780, 460, id(font_small), Color::BLACK, TextAlign::BOTTOM_RIGHT, "%H:%M", now);
+        it.strftime(780, 460, id(font_small), Color::BLACK, TextAlign::BOTTOM_RIGHT, "Updated %H:%M", now);
