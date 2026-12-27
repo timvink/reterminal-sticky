@@ -58,8 +58,10 @@ TEST(weather_hours_and_due) {
   CHECK(weather_due(at(kMon, 12, 0), 60));
   CHECK(weather_due(at(kMon, 12, 0), 30));   // a fetch at 11:30 (after a boot): back on the hour
   CHECK(!weather_due(at(kMon, 12, 0), 29));  // a boot at 11:31 fetched: the next is at 13:00
-  CHECK(!weather_due(at(kMon, 12, 30), 60));  // only on the hour
-  CHECK(weather_due(at(kMon, 12, 30), 90));   // unless it is long overdue
+  CHECK(!weather_due(at(kMon, 12, 30), 30));  // fetched at 12:00
+  CHECK(weather_due(at(kMon, 12, 1), 61));    // 12:00 was missed: at once
+  CHECK(weather_due(at(kMon, 12, 30), 60));
+  CHECK(!weather_due(at(kMon, 12, 59), 88));  // a boot at 11:31 fetched
   CHECK(!weather_due(at(kMon, 23, 0), 300));
 }
 

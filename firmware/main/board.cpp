@@ -65,7 +65,8 @@ esp_err_t init() {
   output(pin::kSdPower, 0);
   output(pin::kMicPower, 0);
   output(pin::kBuzzer, 0);
-  if (!s_woke) output(pin::kTouchPower, 0);
+  output(pin::kTouchPower, 0);
+  output(pin::kTouchReset, 0);
 
   gpio_config_t in = {};
   in.pin_bit_mask = (1ULL << pin::kUsbPower);

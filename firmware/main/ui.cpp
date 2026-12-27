@@ -136,8 +136,7 @@ void tekenen(const Screen &s, Canvas &c) {
     return;
   }
   const NoteText &n = kNotes[int(s.note == Note::None ? Note::Intro : s.note)];
-  // ui/mag_niet is still to be drawn; until then the pencil.
-  image(c, assets::image(n.icon) != nullptr ? n.icon : "ui/potlood", 300, 50);
+  image(c, n.icon, 300, 50);
   message(c, n.text);
 }
 

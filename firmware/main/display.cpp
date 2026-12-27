@@ -30,6 +30,7 @@ enum class Controller : uint8_t { Unknown, Ssd1677, Ssd2677 };
 RTC_DATA_ATTR Controller s_controller = Controller::Unknown;
 spi_device_handle_t s_spi = nullptr;
 bool s_powered = false;
+bool s_bus = false;  // SPI2 initialised
 uint8_t *s_dma = nullptr;  // internal, DMA-capable staging buffer
 int s_temperature = 20;
 
@@ -298,6 +299,7 @@ esp_err_t detect() {
 // diodes; that is why the SPI bus is set up and freed with the rail.
 esp_err_t power(bool on) {
   if (on == s_powered) return ESP_OK;
+  s_powered = on;  // also on a failure below, so power(false) undoes what was done
   if (on) {
     gpio_set_level(pin::kEpdPower, 1);
     vTaskDelay(pdMS_TO_TICKS(100));  // as Seeed's drivers
@@ -310,6 +312,7 @@ esp_err_t power(bool on) {
     bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
     bus.max_transfer_sz = kChunk;
     ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO), kTag, "spi bus");
+    s_bus = true;
     spi_device_interface_config_t dev = {};
     dev.clock_speed_hz = 10 * 1000 * 1000;
     dev.spics_io_num = pin::kEpdCs;
@@ -318,11 +321,10 @@ esp_err_t power(bool on) {
     dev.queue_size = 1;
     ESP_RETURN_ON_ERROR(spi_bus_add_device(SPI2_HOST, &dev, &s_spi), kTag, "spi device");
   } else {
-    if (s_spi != nullptr) {
-      spi_bus_remove_device(s_spi);
-      spi_bus_free(SPI2_HOST);
-      s_spi = nullptr;
-    }
+    if (s_spi != nullptr) spi_bus_remove_device(s_spi);
+    if (s_bus) spi_bus_free(SPI2_HOST);
+    s_spi = nullptr;
+    s_bus = false;
     gpio_config_t low = {};
     low.pin_bit_mask = (1ULL << pin::kEpdPower) | (1ULL << pin::kEpdCs) | (1ULL << pin::kEpdClk) |
                        (1ULL << pin::kEpdMosi) | (1ULL << pin::kEpdMiso) | (1ULL << pin::kEpdDc) |
@@ -334,15 +336,14 @@ esp_err_t power(bool on) {
       gpio_set_level(p, 0);
     }
   }
-  s_powered = on;
   return ESP_OK;
 }
 
 // Powers the panel for one refresh and switches it off again.
 template <typename F>
 esp_err_t powered(F refresh) {
-  ESP_RETURN_ON_ERROR(power(true), kTag, "power");
-  const esp_err_t err = refresh();
+  esp_err_t err = power(true);
+  if (err == ESP_OK) err = refresh();
   power(false);
   return err;
 }

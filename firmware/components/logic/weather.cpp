@@ -162,7 +162,7 @@ Advice advise(const Weather &w) {
   const bool cold = coldest < 4;       // winterjas
   const bool freezing = coldest < -2;  // sjaal and wanten
   // A muts by the temperature on the screen too: Haarlem's wind alone doesn't make it hat weather.
-  const bool hat = w.temperature_c <= 3 || coldest <= 0;
+  const bool hat = std::lround(w.temperature_c) <= 3 || coldest <= 0;
   if (a.snow) a.outfit = Outfit::Sneeuw;
   else if (a.rain && !cold) a.outfit = Outfit::Regen;
   else if (coldest >= 22) a.outfit = Outfit::Zomer;

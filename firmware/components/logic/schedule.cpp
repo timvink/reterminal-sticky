@@ -42,9 +42,7 @@ int clock_interval(Moment m) {
 bool weather_hours(Moment m) { return in(kWeather, m.minute_of_day); }
 
 bool weather_due(Moment now, int minutes_since_weather) {
-  if (!weather_hours(now)) return false;
-  if (minutes_since_weather < 0 || minutes_since_weather >= 90) return true;
-  return now.minute_of_day % 60 == 0 && minutes_since_weather >= 30;
+  return weather_hours(now) && (minutes_since_weather < 0 || minutes_since_weather - now.minute_of_day % 60 >= 30);
 }
 
 int minutes_to_next_wake(Moment now, int minutes_since_weather) {

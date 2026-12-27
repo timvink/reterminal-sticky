@@ -134,9 +134,9 @@ TEST(muts_needs_cold_on_the_screen) {
   Weather w = flat(3);
   w.temperature_c = 9;  // windy: feels-like 3, the screen says 9
   CHECK_STR(clothes(advise(w)), "winterjas,schoenen");
-  w.temperature_c = 3.1f;
+  w.temperature_c = 3.5f;  // the screen says 4
   CHECK_STR(clothes(advise(w)), "winterjas,schoenen");
-  w.temperature_c = 3;
+  w.temperature_c = 3.4f;  // the screen says 3
   CHECK_STR(clothes(advise(w)), "winterjas,muts,schoenen");
   w = flat(0);
   w.temperature_c = 6;  // feels-like 0 is cold enough on its own

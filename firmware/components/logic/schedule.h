@@ -21,8 +21,8 @@ inline bool clock_shown(Moment m) { return clock_interval(m) > 0; }
 // Whether the weather is fetched at this time of day (it is not at night).
 bool weather_hours(Moment m);
 
-// Whether the weather should be fetched now: on the hour in weather hours, unless the last fetch is under 30 minutes
-// old (a boot just before the hour), or whenever it is 90 minutes old (a boot that put fetches off the hour).
+// Whether the weather should be fetched now, in weather hours: on the hour, or later in the hour if that was missed
+// (the menu was open, a late wake), unless the last fetch was under 30 minutes before the hour (a boot just before it).
 // minutes_since_weather < 0 means never fetched.
 bool weather_due(Moment now, int minutes_since_weather);
 

@@ -39,6 +39,7 @@ RTC_DATA_ATTR Last s_last;
 
 void on_event(void *, esp_event_base_t base, int32_t id, void *data) {
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    ESP_LOGI(kTag, "Disconnected: reason %d", static_cast<wifi_event_sta_disconnected_t *>(data)->reason);
     xEventGroupSetBits(s_events, kFailed);
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     xEventGroupSetBits(s_events, kGotIp);
@@ -77,18 +78,24 @@ bool attempt(int index, const Last *hint, int timeout_ms) {
     ESP_ERROR_CHECK(esp_wifi_start());
     s_started = true;
   }
-  xEventGroupClearBits(s_events, kGotIp | kFailed);
-  esp_wifi_connect();
-  const EventBits_t bits =
-      xEventGroupWaitBits(s_events, kGotIp | kFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(timeout_ms));
-  if (bits & kGotIp) {
-    wifi_ap_record_t ap;
-    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
-      s_last.index = int8_t(index);
-      s_last.channel = ap.primary;
-      memcpy(s_last.bssid, ap.bssid, 6);
+  // The mesh access points now and then fail an authentication (seen once: auth -> init after 1 s): try again.
+  const int64_t end = esp_timer_get_time() + int64_t(timeout_ms) * 1000;
+  for (int tries = 0; tries < 3; ++tries) {
+    const int64_t left_ms = (end - esp_timer_get_time()) / 1000;
+    if (left_ms <= 0) break;
+    xEventGroupClearBits(s_events, kGotIp | kFailed);
+    esp_wifi_connect();
+    const EventBits_t bits = xEventGroupWaitBits(s_events, kGotIp | kFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(left_ms));
+    if (bits & kGotIp) {
+      wifi_ap_record_t ap;
+      if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        s_last.index = int8_t(index);
+        s_last.channel = ap.primary;
+        memcpy(s_last.bssid, ap.bssid, 6);
+      }
+      return true;
     }
-    return true;
+    if (!(bits & kFailed)) break;  // timed out
   }
   esp_wifi_disconnect();
   return false;

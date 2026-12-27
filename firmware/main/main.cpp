@@ -55,6 +55,7 @@ struct Saved {
   int64_t last_fetch;        // unix time of the last weather fetch attempt, 0 = never
   int64_t weather_time;      // of the last good one
   ui::Weather weather;       // from the last good fetch
+  int64_t wake_at_us;        // unix time the timer should wake it, 0 = none
 };
 RTC_DATA_ATTR Saved s;
 
@@ -354,7 +355,8 @@ void print_battery_history() {
   timeval tv;
   gettimeofday(&tv, nullptr);
   // A second past the minute: the RC clock that times deep sleep may run a little fast.
-  const int64_t us = (int64_t(wake) - tv.tv_sec) * kSecond - tv.tv_usec + kSecond;
+  s.wake_at_us = (int64_t(wake) + 1) * kSecond;
+  const int64_t us = s.wake_at_us - (int64_t(tv.tv_sec) * kSecond + tv.tv_usec);
   touch::power_off();
   ESP_LOGI(kTag, "Awake %lld ms", esp_timer_get_time() / 1000);
   board::deep_sleep(uint64_t(std::max<int64_t>(us, kSecond)));
@@ -372,10 +374,14 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
   ESP_LOGI(kTag, "%s, USB %s", cold ? "Cold boot" : by_user ? "Woken by input" : "Woken by the timer",
            board::usb_powered() ? "on" : "off");
 
-  // A timer wake that came early (the RC clock): wait for the minute.
-  if (cause == ESP_SLEEP_WAKEUP_TIMER && s_time_ok) {
-    const int sec = local(now()).tm_sec;
-    if (sec >= 55) vTaskDelay(pdMS_TO_TICKS((61 - sec) * 1000));
+  // The RC clock that times deep sleep drifts, so a timer wake can come early, by several seconds after an hour.
+  // More than a second early it sleeps again, which costs less than waiting; otherwise it waits.
+  if (cause == ESP_SLEEP_WAKEUP_TIMER && s_time_ok && s.wake_at_us != 0) {
+    timeval tv;
+    gettimeofday(&tv, nullptr);
+    const int64_t early_us = s.wake_at_us - (int64_t(tv.tv_sec) * kSecond + tv.tv_usec);
+    if (early_us > kSecond) board::deep_sleep(uint64_t(early_us));
+    if (early_us > 0) vTaskDelay(pdMS_TO_TICKS(early_us / 1000 + 1));
   }
 
   bool interactive = by_user || cold || board::usb_powered();

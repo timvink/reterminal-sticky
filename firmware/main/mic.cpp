@@ -28,10 +28,13 @@ TaskHandle_t s_task = nullptr;
 
 int16_t *samples() { return reinterpret_cast<int16_t *>(s_wav + sticky::kWavHeaderBytes); }
 
+// Records until the AI button has been up for two chunks (64 ms, past its bounce), kMaxSeconds or stop(). Watching
+// the button here ends the recording on time even while the main loop waits for a screen refresh.
 void record_task(void *) {
   size_t skipped = 0;
   int16_t chunk[512];
-  while (s_recording && s_samples < kMaxSamples) {
+  for (int released = 0; s_recording && s_samples < kMaxSamples && released < 2;) {
+    released = gpio_get_level(pin::kButtonAi) != 0 ? released + 1 : 0;
     size_t got = 0;
     if (i2s_channel_read(s_rx, chunk, sizeof chunk, &got, 200) != ESP_OK) continue;
     size_t n = got / 2, from = 0;
