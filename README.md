@@ -42,7 +42,7 @@ ESP-IDF C++ in [firmware/](firmware/), built on Seeed's open [ESP-IDF examples](
 - **Tekenen**: hold the AI button and say what to draw; the homelab's drawing service (`sticky-drawings` in the homelab repo) turns it into a coloring-book picture. The last 10 are kept on the device.
 - Press a button for the menu. Touch works while it is awake; in deep sleep only the buttons wake it.
 
-It sleeps between screen updates; [docs/power.md](docs/power.md) has the schedule, the measurements and the battery budget. The pictures in [assets/](assets/) and the Nunito font are converted at build time; [docs/weer-layout.md](docs/weer-layout.md) is the layout.
+It sleeps between screen updates; [docs/power.md](docs/power.md) has the schedule, the measurements and the battery budget. The pictures in [assets/](assets/) and the Nunito font are converted at build time; [docs/weer-layout.md](docs/weer-layout.md) is the layout. The official Pokémon artwork is not in the repo: `uv run tools/generate_art.py official` adds Pikachu, Bulbasaur and Squirtle to the rotation of a local build.
 
 ## Quick start
 

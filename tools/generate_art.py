@@ -26,6 +26,7 @@ cache, ``mockups`` renders ``docs/mockups/``.
     OPENAI_API_KEY=... uv run tools/generate_art.py generate --only mascot/beer/regen
     uv run tools/generate_art.py process
     uv run tools/generate_art.py mockups
+    uv run tools/generate_art.py official   # the Pokémon, gitignored
 """
 
 from __future__ import annotations

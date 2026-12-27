@@ -4,15 +4,15 @@ The contract between the art (`tools/generate_art.py`, `assets/`) and the firmwa
 
 ## Characters: original mascots, not Pokémon
 
-The art uses three **original** mascots instead of Pikachu, Bulbasaur and Squirtle. That was a deliberate choice, not a refusal by the image model: the Pokémon are someone else's copyrighted characters, so we don't draw them (nor trace the official artwork). The directory ids therefore **differ from `docs/spec.md`**:
+The generated art uses three **original** mascots: the Pokémon are someone else's copyrighted characters, so we don't draw them (nor trace the official artwork). Their official artwork joins the rotation only in a local build ([spec.md](spec.md)).
 
-| Id (rotation index) | Name | Look |
+| Id | Name | Look |
 |---|---|---|
-| `beer` (0) | Bolle | round bear cub, small round ears, light grey fur, white tummy |
-| `konijn` (1) | Kiki | bunny, very long upright ears, white fur |
-| `dino` (2) | Dirk | little dinosaur, round back spikes, thick tail, light grey |
+| `beer` | Bolle | round bear cub, small round ears, light grey fur, white tummy |
+| `konijn` | Kiki | bunny, very long upright ears, white fur |
+| `dino` | Dirk | little dinosaur, round back spikes, thick tail, light grey |
 
-Rotation: `["beer", "konijn", "dino"][day_of_year % 3]`. Files: `assets/pokemon/<id>/<outfit>.png`, 320×400, same 8 outfit ids as the spec. Everything else under `assets/` follows the spec names exactly.
+Rotation: the sorted folders under `assets/pokemon/`, `day_of_year % count`. Files: `assets/pokemon/<id>/<outfit>.png`, 320×400, same 8 outfit ids as the spec. Everything else under `assets/` follows the spec names exactly.
 
 ## Fonts
 

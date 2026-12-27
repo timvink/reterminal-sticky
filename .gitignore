@@ -2,3 +2,5 @@ firmware/secrets.yaml
 backups/
 *.bin
 build/
+# The official Pokémon artwork, for private use only: uv run tools/generate_art.py official
+assets/pokemon/*/default.png
