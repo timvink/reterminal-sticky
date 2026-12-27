@@ -20,10 +20,11 @@ info: port
 	$(ESPTOOL) --port $(PORT) get-security-info
 
 # Full 32MB dump of the factory flash. Do this once, before the first `make flash`.
+# Resumable: rerun with the same OUT (make backup OUT=backups/sticky-....bin) after a failure.
+OUT ?= backups/sticky-$(STAMP).bin
 backup: port
 	mkdir -p backups
-	$(ESPTOOL) --port $(PORT) --baud 460800 read-flash 0 0x2000000 backups/sticky-$(STAMP).bin
-	shasum -a 256 backups/sticky-$(STAMP).bin | tee backups/sticky-$(STAMP).bin.sha256
+	ESPTOOL="$(ESPTOOL)" scripts/backup.sh $(PORT) $(OUT)
 
 compile:
 	$(ESPHOME) compile $(CONFIG)
