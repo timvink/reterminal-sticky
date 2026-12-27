@@ -9,7 +9,7 @@
 namespace mic {
 
 constexpr int kSampleRate = 16000;
-constexpr int kMaxSeconds = 10;
+constexpr int kMaxSeconds = 30;  // a 960,044-byte WAV
 
 esp_err_t init();
 // Powers the microphone and starts recording; it stops by itself after kMaxSeconds.

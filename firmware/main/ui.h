@@ -10,8 +10,8 @@ namespace ui {
 
 enum class View : uint8_t { Weer, Menu, Tekenen };
 
-// What Tekenen shows instead of a drawing.
-enum class Note : uint8_t { None, Empty, Listening, Working, NotUnderstood, Rejected, Failed, Offline, Busy };
+// What Tekenen shows instead of a drawing. Intro: the microphone screen it opens on.
+enum class Note : uint8_t { None, Intro, Listening, Working, NotUnderstood, Refused, Failed, Offline, Busy };
 
 struct Weather {
   bool valid;

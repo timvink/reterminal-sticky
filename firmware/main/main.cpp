@@ -143,6 +143,8 @@ void follow_clock(ui::Screen &w, bool awake) {
 }
 
 // A full (grey) refresh when the picture changes: another view, new weather or character, a drawing.
+// A full refresh (1.5 s) clears the faint trace partial ones leave, but is too slow for opening the menu or Tekenen's
+// notes; Weer and the drawings get one, which also cleans up after the menu.
 bool needs_full(const ui::Screen &from, const ui::Screen &to) {
   if (from.view != to.view) return to.view != ui::View::Menu && !(to.view == ui::View::Tekenen && to.note != ui::Note::None);
   switch (to.view) {
@@ -232,7 +234,8 @@ class Buttons {
 
 ui::Note error_note(const char *error) {
   if (strcmp(error, "not_understood") == 0) return ui::Note::NotUnderstood;
-  if (strcmp(error, "rejected") == 0) return ui::Note::Rejected;
+  // refused: OpenAI's moderation, content-policy or IP filters; rejected: the service's own check for a 4-year-old.
+  if (strcmp(error, "refused") == 0 || strcmp(error, "rejected") == 0) return ui::Note::Refused;
   return ui::Note::Failed;
 }
 
@@ -281,10 +284,11 @@ ui::Note make_drawing(const uint8_t *wav, size_t wav_bytes) {
   return note;
 }
 
+// Tekenen opens on the microphone screen; DOWN goes to the drawings.
 void open_tekenen(ui::Screen &w) {
   w.view = ui::View::Tekenen;
   w.drawing = 0;
-  w.note = store::count() > 0 ? ui::Note::None : ui::Note::Empty;
+  w.note = ui::Note::Intro;
 }
 
 // --- Battery history -------------------------------------------------------------------------------------------
@@ -435,20 +439,20 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
         in.x = x;
         in.y = y;
       }
-      // Tekenen: a recording runs from the AI press until its release or 10 s.
+      // Tekenen: a recording runs from the AI press until its release or mic::kMaxSeconds.
       if (recording_since != 0 && ((in.kind == Input::Release && in.key == Key::Ai) || !mic::recording())) {
         recording_since = 0;
         size_t bytes;
         float seconds;
         const uint8_t *wav = mic::stop(bytes, seconds);
         if (seconds < 0.5f) {
-          open_tekenen(want);  // too short to say anything: back to what it showed
+          open_tekenen(want);  // too short to say anything
         } else {
           want.note = ui::Note::Working;
           present(want);
           want.note = make_drawing(wav, bytes);
           want.drawing = 0;
-          if (want.note == ui::Note::None && store::count() == 0) want.note = ui::Note::Empty;
+          if (want.note == ui::Note::None && store::count() == 0) want.note = ui::Note::Intro;
         }
         last_input = esp_timer_get_time();
         break;
@@ -489,10 +493,15 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
           if (in.key == Key::Ai && in.kind == Input::Press && mic::start()) {
             recording_since = esp_timer_get_time();
             want.note = ui::Note::Listening;
-          } else if (in.kind == Input::Release && in.key != Key::Ai && store::count() > 0) {
+          } else if (in.kind == Input::Release && in.key != Key::Ai) {
+            // DOWN to older drawings, UP to newer ones and from the newest back to the microphone.
             const int d = (want.note == ui::Note::None ? want.drawing : -1) + (in.key == Key::Down ? 1 : -1);
-            want.drawing = uint8_t(std::clamp(d, 0, store::count() - 1));
-            want.note = ui::Note::None;
+            if (d < 0 || store::count() == 0) {
+              want.note = ui::Note::Intro;
+            } else {
+              want.drawing = uint8_t(std::min(d, store::count() - 1));
+              want.note = ui::Note::None;
+            }
           }
           break;
       }

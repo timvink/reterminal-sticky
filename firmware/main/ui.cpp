@@ -115,7 +115,7 @@ void tekenen(const Screen &s, Canvas &c) {
       {"ui/microfoon", "Ik luister…"},
       {"ui/potlood", "Ik ben aan het tekenen…"},
       {"ui/niet_verstaan", "Ik verstond je niet, probeer het nog eens"},
-      {"ui/niet_verstaan", "Dat teken ik niet, vraag iets anders"},
+      {"ui/mag_niet", "Dat mag ik niet tekenen, probeer iets anders"},
       {"ui/niet_verstaan", "Het lukte niet, probeer het nog eens"},
       {"ui/geen_verbinding", "Tekenen werkt alleen thuis"},
       {"ui/potlood", "Even wachten, ik ben nog bezig met andere tekeningen"},
@@ -135,8 +135,9 @@ void tekenen(const Screen &s, Canvas &c) {
     }
     return;
   }
-  const NoteText &n = kNotes[int(s.note == Note::None ? Note::Empty : s.note)];
-  image(c, n.icon, 300, 50);
+  const NoteText &n = kNotes[int(s.note == Note::None ? Note::Intro : s.note)];
+  // ui/mag_niet is still to be drawn; until then the pencil.
+  image(c, assets::image(n.icon) != nullptr ? n.icon : "ui/potlood", 300, 50);
   message(c, n.text);
 }
 
