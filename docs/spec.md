@@ -7,7 +7,7 @@ Runs on **battery** (750 mAh), charged now and then. It must last at least sever
 ## Decisions
 
 - **Custom ESP-IDF firmware (C++)**, built on Seeed's open ESP-IDF components (`examples/esp-idf/` in [OSHW-reTerminal-Sticky](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky): e-paper SSD1677/SSD2677, GT911 touch, PCF8563 RTC, BQ27220 fuel gauge, buttons, PDM mic, deep sleep). It replaces the ESPHome firmware, because the per-minute clock on battery needs full control over sleep and e-paper partial refresh.
-- **Partial refresh across sleep.** A partial refresh needs the previous frame. Either keep it through light sleep, or rebuild it after a deep-sleep wake by re-rendering the previous state, kept in RTC memory. Choose by measuring sleep current with the BQ27220 on the device.
+- **Partial refresh across sleep.** A partial refresh needs the previous frame. Chosen: deep sleep, and after each wake the previous frame is rebuilt by re-rendering the previous state, kept in RTC memory. It works on the device (0.75 s partial refresh after a deep-sleep wake); light sleep wasn't needed and would float the pins that hold the power latch and rails. Details and measurements: [power.md](power.md).
 - **Time** comes from the PCF8563 RTC, set from SNTP at every weather fetch. Never show a time that may be wrong: if the clock can't be updated (night schedule), hide it.
 - **On USB power** (GPIO9 HIGH) the device stays awake, so flashing and logs work and the screen responds at once.
 - **Images live in flash**, converted at build time to 2 bits per pixel plus a 1-bit mask; 24 Pokémon images come to under 1 MB. The SD card shares the display's SPI bus and adds a file system for little gain at this size. It's for later, when there are many more Pokémon.
@@ -20,7 +20,7 @@ Runs on **battery** (750 mAh), charged now and then. It must last at least sever
 - **Touching the screen** (when awake) opens the **main menu**: two big tiles, an icon on each and a label below ("Weer", "Tekenen"). Tap a tile to open the app; UP/DOWN + the AI button also work.
 - If nothing is chosen within **60 s**, the menu goes back to Weer.
 - Tekenen returns to Weer after **5 min** without input.
-- Buttons, active low: AI/mic (GPIO4, the grey one on top), UP (GPIO5), DOWN (GPIO6). Any button wakes the device from sleep.
+- Buttons, active low: AI/mic (GPIO4, the grey one on top), UP (GPIO5), DOWN (GPIO6). Any button wakes the device from sleep and opens the menu (touch is off while it sleeps, see [power.md](power.md)); on Weer, a button opens the menu too.
 
 ## Weer
 
