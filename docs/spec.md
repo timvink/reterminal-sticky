@@ -68,7 +68,7 @@ These thresholds live in one pure C++ function with host unit tests.
 
 ## Homelab drawing service API
 
-Base URL `https://sticky.home.timvink.nl` (Caddy, LAN and NetBird only, valid Let's Encrypt certificate). It's a build-time setting, so the firmware can be pointed at a test instance on the Mac (plain HTTP) while the device isn't at home. Every request carries `Authorization: Bearer <drawings_token>`; the device has the token as `!secret drawings_token`.
+Base URL `https://sticky.home.timvink.nl` (Caddy, LAN and NetBird only, valid Let's Encrypt certificate). It's a build-time setting, so the firmware can be pointed at a test instance on the Mac (plain HTTP) while the device isn't at home. Every request carries `Authorization: Bearer <drawings_token>`; the firmware gets the token from the vault at build time ([secrets.md](secrets.md)).
 
 | Method, path | Body / response |
 |---|---|
