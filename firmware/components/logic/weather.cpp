@@ -159,35 +159,44 @@ Advice advise(const Weather &w) {
   }
   a.feels_like_c = coldest;
 
-  Outfit by_temperature;
-  if (coldest >= 22) by_temperature = Outfit::Zomer;
-  else if (coldest >= 17) by_temperature = Outfit::Trui;
-  else if (coldest >= 12) by_temperature = Outfit::DunneJas;
-  else if (coldest >= 6) by_temperature = Outfit::Jas;
-  else if (coldest >= 1) by_temperature = Outfit::Winterjas;
-  else by_temperature = Outfit::Ijskoud;
-
+  const bool cold = coldest < 4;       // winterjas
+  const bool freezing = coldest < -2;  // sjaal and wanten
+  // A muts by the temperature on the screen too: Haarlem's wind alone doesn't make it hat weather.
+  const bool hat = w.temperature_c <= 3 || coldest <= 0;
   if (a.snow) a.outfit = Outfit::Sneeuw;
-  else if (a.rain && coldest >= 6) a.outfit = Outfit::Regen;
-  else a.outfit = by_temperature;
+  else if (a.rain && !cold) a.outfit = Outfit::Regen;
+  else if (coldest >= 22) a.outfit = Outfit::Zomer;
+  else if (coldest >= 17) a.outfit = Outfit::Trui;
+  else if (coldest >= 12) a.outfit = Outfit::DunneJas;
+  else if (!cold) a.outfit = Outfit::Jas;
+  else if (!freezing) a.outfit = Outfit::Winterjas;
+  else a.outfit = Outfit::Ijskoud;
 
   using C = Cloth;
-  struct Row { uint8_t n; Cloth c[4]; };
-  static const Row rows[kOutfitCount] = {
-      {3, {C::TShirt, C::KorteBroek, C::Sandalen}},
-      {2, {C::Trui, C::Schoenen}},
-      {2, {C::DunneJas, C::Schoenen}},
-      {2, {C::Jas, C::Schoenen}},
-      {2, {C::Winterjas, C::Muts}},
-      {4, {C::Winterjas, C::Muts, C::Sjaal, C::Wanten}},
-      {2, {C::Regenjas, C::Regenlaarzen}},
-      {4, {C::Winterjas, C::Muts, C::Wanten, C::Snowboots}},
-  };
   Cloth list[5];
-  int n = rows[static_cast<int>(a.outfit)].n;
-  for (int i = 0; i < n; i++) list[i] = rows[static_cast<int>(a.outfit)].c[i];
+  int n = 0;
+  const auto add = [&](Cloth c) { list[n++] = c; };
+  switch (a.outfit) {
+    case Outfit::Zomer: add(C::TShirt), add(C::KorteBroek), add(C::Sandalen); break;
+    case Outfit::Trui: add(C::Trui), add(C::Schoenen); break;
+    case Outfit::DunneJas: add(C::DunneJas), add(C::Schoenen); break;
+    case Outfit::Jas: add(C::Jas), add(C::Schoenen); break;
+    case Outfit::Winterjas:
+      add(C::Winterjas);
+      if (hat) add(C::Muts);
+      add(C::Schoenen);
+      break;
+    case Outfit::Ijskoud: add(C::Winterjas), add(C::Muts), add(C::Sjaal), add(C::Wanten); break;
+    case Outfit::Regen: add(C::Regenjas), add(C::Regenlaarzen); break;
+    case Outfit::Sneeuw:
+      add(C::Winterjas);
+      if (hat) add(C::Muts);
+      if (freezing) add(C::Wanten);
+      add(C::Snowboots);
+      break;
+  }
 
-  // Rain below 6 degrees: boots instead of shoes. Heavy rain is rain too, so it always gets boots; snow and the rain
+  // Rain below 4 degrees: boots instead of shoes. Heavy rain is rain too, so it always gets boots; snow and the rain
   // outfit have them already.
   if (a.rain && a.outfit != Outfit::Sneeuw && a.outfit != Outfit::Regen) {
     bool replaced = false;

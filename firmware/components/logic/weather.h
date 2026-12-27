@@ -66,7 +66,8 @@ struct Advice {
 };
 
 // The spec's table: the coldest feels-like temperature from now through the next 3 hours, with the rain, heavy rain
-// and snow overrides over the same time, and the clothing row of docs/weer-layout.md.
+// and snow overrides over the same time, and the clothing row (a muts also needs the current temperature <= 3 C
+// or feels-like <= 0 C).
 Advice advise(const Weather &w);
 
 }  // namespace sticky

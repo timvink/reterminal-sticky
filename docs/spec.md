@@ -44,14 +44,16 @@ Use the **feels-like** (apparent) temperature over the period they're outside (n
 | ≥ 22 °C | `zomer` | t-shirt, korte broek, sandalen/schoenen |
 | 17–22 | `trui` | trui (sweater), schoenen; no jacket |
 | 12–17 | `dunne_jas` | dunne jas (light jacket), schoenen |
-| 6–12 | `jas` | jas (proper jacket), schoenen |
-| 1–6 | `winterjas` | winterjas, muts |
-| < 1 | `ijskoud` | winterjas, muts, sjaal, wanten |
+| 4–12 | `jas` | jas (proper jacket), schoenen |
+| −2–4 | `winterjas` | winterjas, muts (see below), schoenen |
+| < −2 | `ijskoud` | winterjas, muts, sjaal, wanten |
+
+A **muts** only when the actual temperature (the one on the screen) is ≤ 3 °C or the feels-like temperature ≤ 0 °C: Haarlem's wind easily brings the feels-like temperature below 4 °C at 9 °C, and nobody wears a hat then. **Sjaal and wanten** only below −2 °C feels-like.
 
 Overrides:
-- **Rain** expected while outside (≥ 50 % probability or ≥ 0.3 mm/h in the next 3 h): outfit `regen` (regenjas + regenlaarzen) when the feels-like temperature is ≥ 6 °C. Below that, keep the cold outfit and add regenlaarzen and a rain icon.
+- **Rain** expected while outside (≥ 50 % probability or ≥ 0.3 mm/h in the next 3 h): outfit `regen` (regenjas + regenlaarzen) when the feels-like temperature is ≥ 4 °C. Below that, keep the cold outfit with regenlaarzen instead of schoenen (`ijskoud` drops the sjaal to make room) and a rain icon.
 - **Heavy rain** (≥ 2 mm/h): regenlaarzen always.
-- **Snow**: outfit `sneeuw` (winterjas/sneeuwpak, muts, wanten, snowboots).
+- **Snow**: outfit `sneeuw`: winterjas, muts and wanten by the rules above, snowboots.
 
 These thresholds live in one pure C++ function with host unit tests.
 

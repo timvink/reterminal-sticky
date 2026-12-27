@@ -64,8 +64,8 @@ TEST(parses_open_meteo_sample) {
   CHECK_NEAR(w.hours[2].feels_like_c, 5.0, 1e-4);
 
   const Advice a = advise(w);  // 14:45, coldest 4.8 until 17:xx, dry
-  CHECK_STR(outfit_id(a.outfit), "winterjas");
-  CHECK_STR(clothes(a), "winterjas,muts");
+  CHECK_STR(outfit_id(a.outfit), "jas");
+  CHECK_STR(clothes(a), "jas,schoenen");
   CHECK_NEAR(a.feels_like_c, 4.8, 1e-4);
   CHECK(!a.rain && !a.heavy_rain && !a.snow);
   CHECK_STR(sky_id(sky_now(w)), "bewolkt");
@@ -116,10 +116,11 @@ TEST(outfit_thresholds) {
       {16.9f, "dunne_jas", "dunne_jas,schoenen"},
       {12, "dunne_jas", "dunne_jas,schoenen"},
       {11.9f, "jas", "jas,schoenen"},
-      {6, "jas", "jas,schoenen"},
-      {5.9f, "winterjas", "winterjas,muts"},
-      {1, "winterjas", "winterjas,muts"},
-      {0.9f, "ijskoud", "winterjas,muts,sjaal,wanten"},
+      {4, "jas", "jas,schoenen"},
+      {3.9f, "winterjas", "winterjas,schoenen"},  // 5.9 degrees on the screen: no muts
+      {1, "winterjas", "winterjas,muts,schoenen"},  // 3 degrees
+      {-2, "winterjas", "winterjas,muts,schoenen"},
+      {-2.1f, "ijskoud", "winterjas,muts,sjaal,wanten"},
       {-10, "ijskoud", "winterjas,muts,sjaal,wanten"},
   };
   for (const auto &c : cases) {
@@ -129,19 +130,32 @@ TEST(outfit_thresholds) {
   }
 }
 
+TEST(muts_needs_cold_on_the_screen) {
+  Weather w = flat(3);
+  w.temperature_c = 9;  // windy: feels-like 3, the screen says 9
+  CHECK_STR(clothes(advise(w)), "winterjas,schoenen");
+  w.temperature_c = 3.1f;
+  CHECK_STR(clothes(advise(w)), "winterjas,schoenen");
+  w.temperature_c = 3;
+  CHECK_STR(clothes(advise(w)), "winterjas,muts,schoenen");
+  w = flat(0);
+  w.temperature_c = 6;  // feels-like 0 is cold enough on its own
+  CHECK_STR(clothes(advise(w)), "winterjas,muts,schoenen");
+}
+
 TEST(coldest_feels_like_within_three_hours) {
   Weather w = flat(15);
-  w.hours[3].feels_like_c = 5;  // 17:00, starts before 17:45: counts
+  w.hours[3].feels_like_c = 3;  // 17:00, starts before 17:45: counts
   CHECK_STR(outfit_id(advise(w).outfit), "winterjas");
   w = flat(15);
-  w.hours[4].feels_like_c = 5;  // 18:00: after the window
+  w.hours[4].feels_like_c = 3;  // 18:00: after the window
   CHECK_STR(outfit_id(advise(w).outfit), "dunne_jas");
   w = flat(15);
-  w.feels_like_c = 0;  // the current value counts too
+  w.feels_like_c = -3;  // the current value counts too
   CHECK_STR(outfit_id(advise(w).outfit), "ijskoud");
   w = flat(15);
   w.time = kHour + 3600 + 1;  // 15:00:01: the 14:00 hour is over
-  w.hours[0].feels_like_c = 5;
+  w.hours[0].feels_like_c = 3;
   CHECK_STR(outfit_id(advise(w).outfit), "dunne_jas");
 }
 
@@ -169,14 +183,17 @@ TEST(rain_thresholds) {
 }
 
 TEST(cold_rain_keeps_outfit_with_boots) {
-  Weather w = flat(6);
+  Weather w = flat(4);
   w.hours[1].precipitation_probability = 80;
-  CHECK_STR(outfit_id(advise(w).outfit), "regen");  // 6 is not cold
-  w = flat(5.9f);
+  CHECK_STR(outfit_id(advise(w).outfit), "regen");  // 4 is not cold
+  w = flat(3.9f);
   w.hours[1].precipitation_probability = 80;
   Advice a = advise(w);
   CHECK_STR(outfit_id(a.outfit), "winterjas");
-  CHECK_STR(clothes(a), "winterjas,muts,regenlaarzen");
+  CHECK_STR(clothes(a), "winterjas,regenlaarzen");
+  w = flat(1);
+  w.hours[1].precipitation_probability = 80;
+  CHECK_STR(clothes(advise(w)), "winterjas,muts,regenlaarzen");
   w = flat(-3);
   w.hours[1].precipitation_mm = 0.5f;
   a = advise(w);
@@ -185,7 +202,7 @@ TEST(cold_rain_keeps_outfit_with_boots) {
 }
 
 TEST(heavy_rain_always_boots) {
-  Weather w = flat(3);
+  Weather w = flat(1);
   w.hours[1].precipitation_mm = 2.0f;
   Advice a = advise(w);
   CHECK(a.rain && a.heavy_rain);
@@ -205,7 +222,9 @@ TEST(snow_beats_rain) {
   Advice a = advise(w);
   CHECK(a.snow && a.rain && a.heavy_rain);
   CHECK_STR(outfit_id(a.outfit), "sneeuw");
-  CHECK_STR(clothes(a), "winterjas,muts,wanten,snowboots");
+  CHECK_STR(clothes(a), "winterjas,muts,snowboots");  // wanten only below -2
+  w.hours[1].feels_like_c = -3;
+  CHECK_STR(clothes(advise(w)), "winterjas,muts,wanten,snowboots");
   w = flat(2);
   w.weather_code = 73;  // snowing now, by code only
   CHECK_STR(outfit_id(advise(w).outfit), "sneeuw");
