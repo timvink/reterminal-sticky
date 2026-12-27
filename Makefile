@@ -1,5 +1,5 @@
 ESPTOOL  := uvx esptool@5.7.0
-PORT     ?= $(firstword $(wildcard /dev/cu.wchusbserial* /dev/cu.usbmodem* /dev/cu.usbserial*))
+PORT     ?= $(shell scripts/port.sh)
 STAMP    := $(shell date +%Y%m%d-%H%M%S)
 
 # ESP-IDF, pinned to a release tag and the commit it points at; installed outside the repo by `make idf`.
@@ -23,7 +23,7 @@ OFFICIAL_URL    := https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/rele
 OFFICIAL_BIN    := backups/official/reterminal_sticky_1_2_0.bin
 OFFICIAL_SHA256 := 5cd55031ddee26cf32ed9e01dd89ed8d820bdbfe752d0140b136177fab26a2a2
 
-.PHONY: port info backup idf test build _build flash logs clean restore restore-official esphome-flash esphome-ota esphome-logs
+.PHONY: port info backup idf test preview build _build flash logs clean restore restore-official esphome-flash esphome-ota esphome-logs
 .DEFAULT_GOAL := build
 
 port:
@@ -53,11 +53,22 @@ test:
 	c++ $(TEST_FLAGS) -Wall -Wextra -Werror firmware/components/logic/*.cpp firmware/test/*.cpp build/test/cJSON.o -o build/test/run
 	build/test/run
 
+# The screens as the firmware draws them, rendered on the Mac into build/preview/*.bmp (grey and dithered).
+preview: test
+	uv run --quiet --script firmware/gen/assets.py assets $(GEN) build/cache
+	mkdir -p build/preview
+	c++ $(TEST_FLAGS) -Ifirmware/test/preview -Ifirmware/main -I$(GEN) -DASSETS_BIN='"$(CURDIR)/$(GEN)/assets.bin"' \
+		firmware/test/preview/preview.cpp firmware/test/preview/blob.S firmware/main/ui.cpp firmware/main/assets_lookup.cpp \
+		$(GEN)/assets.cpp firmware/components/logic/*.cpp build/test/cJSON.o -o build/preview/run
+	build/preview/run build/preview
+
 # The firmware. Secrets exist only while scripts/with-secrets.sh runs; the generated headers go into $(GEN).
 build:
 	scripts/with-secrets.sh $(MAKE) --no-print-directory _build
 
 _build:
+	@# sdkconfig is generated from sdkconfig.defaults; regenerate it when the defaults change.
+	@test ! -f $(BUILD)/sdkconfig -o $(BUILD)/sdkconfig -nt firmware/sdkconfig.defaults || rm $(BUILD)/sdkconfig
 	python3 firmware/gen/settings.py firmware/secrets.yaml $(GEN) $(DRAWINGS_URL)
 	uv run --quiet --script firmware/gen/assets.py assets $(GEN) build/cache
 	$(IDF) idf.py $(IDF_ARGS) build

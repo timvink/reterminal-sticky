@@ -16,12 +16,14 @@
 #include "drawings.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mic.h"
 #include "net.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 #include "schedule.h"
 #include "secrets.h"
@@ -276,6 +278,52 @@ void open_tekenen(ui::Screen &w) {
   w.note = store::count() > 0 ? ui::Note::None : ui::Note::Empty;
 }
 
+// --- Battery history -------------------------------------------------------------------------------------------
+
+// Once an hour on battery the gauge's figures go into NVS, so `make logs` after a day on battery shows the real
+// drain (docs/power.md). The last 72 hours are kept.
+struct Reading {
+  int32_t time;
+  uint16_t millivolts;
+  uint16_t remaining_mah10;  // 0.1 mAh
+};
+constexpr int kHistory = 72;
+RTC_DATA_ATTR int32_t s_last_reading;
+
+void record_battery(const sensors::Battery &b) {
+  const std::time_t t = now();
+  if (!s_time_ok || t - s_last_reading < 3600) return;
+  s_last_reading = int32_t(t);
+  Reading h[kHistory] = {};
+  size_t len = sizeof h;
+  nvs_handle_t nvs;
+  if (nvs_open("battery", NVS_READWRITE, &nvs) != ESP_OK) return;
+  nvs_get_blob(nvs, "history", h, &len);
+  memmove(h, h + 1, sizeof h - sizeof h[0]);
+  h[kHistory - 1] = {int32_t(t), uint16_t(b.millivolts), uint16_t(lroundf(b.remaining_mah * 10))};
+  nvs_set_blob(nvs, "history", h, sizeof h);
+  nvs_commit(nvs);
+  nvs_close(nvs);
+}
+
+void print_battery_history() {
+  Reading h[kHistory] = {};
+  size_t len = sizeof h;
+  nvs_handle_t nvs;
+  if (nvs_open("battery", NVS_READONLY, &nvs) != ESP_OK) return;
+  nvs_get_blob(nvs, "history", h, &len);
+  nvs_close(nvs);
+  for (int i = 1; i < kHistory; ++i) {
+    if (h[i - 1].time == 0 || h[i].time <= h[i - 1].time) continue;
+    const float hours = float(h[i].time - h[i - 1].time) / 3600.0f;
+    const float used = float(h[i - 1].remaining_mah10 - h[i].remaining_mah10) / 10.0f;
+    const std::tm lt = local(h[i].time);
+    ESP_LOGI(kTag, "Battery %02d-%02d %02d:%02d %d mV %.1f mAh: %.2f mA average over the hour before",
+             lt.tm_mday, lt.tm_mon + 1, lt.tm_hour, lt.tm_min, h[i].millivolts, h[i].remaining_mah10 / 10.0f,
+             used / hours);
+  }
+}
+
 // --- Sleep -----------------------------------------------------------------------------------------------------
 
 [[noreturn]] void sleep_until_next_wake() {
@@ -305,7 +353,10 @@ void run() {
   const uint64_t ext1 = cause == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0;
   const bool by_user = ext1 != 0;
   const bool cold = !board::woke_from_deep_sleep();
-  if (cold) s = {};
+  if (cold) {
+    s = {};
+    print_battery_history();
+  }
   ESP_LOGI(kTag, "%s, USB %s", cold ? "Cold boot" : by_user ? "Woken by input" : "Woken by the timer",
            board::usb_powered() ? "on" : "off");
 
@@ -355,8 +406,10 @@ void run() {
 
     if (!board::usb_powered() && want.view == ui::View::Weer && idle_s >= kAwakeAfterInputS) {
       sensors::Battery b;
-      if (sensors::battery(b))
+      if (sensors::battery(b)) {
         ESP_LOGI(kTag, "Battery %d %%, %d mV, %.1f mA", b.state_of_charge, b.millivolts, b.current_ma);
+        record_battery(b);
+      }
       sleep_until_next_wake();
     }
     if (!interactive && board::usb_powered()) {
@@ -443,7 +496,13 @@ void run() {
 }  // namespace
 
 extern "C" void app_main() {
+  esp_log_level_set("*", ESP_LOG_INFO);
+  esp_log_level_set("gpio", ESP_LOG_WARN);
   ESP_ERROR_CHECK(board::init());
+  // On battery the chip light-sleeps whenever it waits (the panel's busy line, input polling, Wi-Fi). On USB it
+  // doesn't, so the console stays reliable.
+  esp_pm_config_t pm = {.max_freq_mhz = 160, .min_freq_mhz = 40, .light_sleep_enable = !board::usb_powered()};
+  esp_pm_configure(&pm);
   if (nvs_flash_init() != ESP_OK) {
     nvs_flash_erase();
     nvs_flash_init();
