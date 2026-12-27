@@ -147,8 +147,10 @@ WEATHER = {
     "veel_regen": "one big dark grey cloud with many big black raindrops pouring down below it",
     "onweer": "one big dark grey cloud with a large white zigzag lightning bolt and two raindrops "
     "below it",
-    "sneeuw": "one fluffy white cloud with three big six-armed snowflakes below it",
-    "mist": "a fluffy light grey cloud half hidden behind four thick horizontal wavy fog bands",
+    "sneeuw": "one fluffy white cloud with three big WHITE six-armed snowflakes with thick black "
+    "outlines below it, clearly different from raindrops",
+    "mist": "a classic fog weather symbol: a fluffy white cloud with three long, thick, straight "
+    "horizontal bars across and below its lower half",
 }
 
 CLOTHES = {
@@ -180,8 +182,9 @@ UI = {
     "microfoon": "a big friendly old-fashioned microphone on a short stand",
     "potlood": "a big pencil, tilted, drawing a curly scribble line",
     "niet_verstaan": "a big cartoon ear next to a big bold question mark",
-    "geen_verbinding": "a little house next to a wifi signal symbol that is crossed out with a "
-    "big X",
+    "geen_verbinding": "a simple house with a big wifi signal symbol (three thick arcs and a "
+    "dot) above its roof; the wifi symbol is crossed out by one very thick black X; all shapes "
+    "large and bold",
 }
 
 
@@ -305,14 +308,21 @@ def call_api(item: Item, all_items: dict[str, Item], client: httpx2.Client) -> b
     return base64.b64decode(r.json()["data"][0]["b64_json"])
 
 
-def generate(chosen: list[Item], all_items: dict[str, Item], force: bool) -> None:
+def generate(chosen: list[Item], all_items: dict[str, Item], only: list[str] | None, force: bool) -> None:
+    """Generate the selected assets that don't exist yet (all of them with --force).
+
+    A base image is made only when it is selected explicitly or an outfit to be made
+    needs it and it is not cached; a new base won't match the outfits made earlier."""
+    todo = [i for i in chosen if i.out and (force or not i.out.exists())]
+    explicit = [i for i in chosen if not i.out and only and i.key in only]
+    needed = {all_items[i.ref] for i in todo if i.ref and not all_items[i.ref].raw.exists()}
+    bases = [b for b in all_items.values() if b in needed or (b in explicit and (force or not b.raw.exists()))]
+    todo = bases + todo
     key = os.environ.get("OPENAI_API_KEY")
-    todo = [i for i in chosen if force or not i.raw.exists()]
-    # References first, so an outfit can use a base made in the same run.
-    todo.sort(key=lambda i: i.ref is not None)
     if todo and not key:
         sys.exit("OPENAI_API_KEY is not set")
     CACHE.mkdir(parents=True, exist_ok=True)
+    made = []
     with httpx2.Client(headers={"Authorization": f"Bearer {key}"}, timeout=600) as client:
         for item in todo:
             print(f"generate {item.key}", flush=True)
@@ -323,7 +333,8 @@ def generate(chosen: list[Item], all_items: dict[str, Item], force: bool) -> Non
                 continue
             item.raw.parent.mkdir(parents=True, exist_ok=True)
             item.raw.write_bytes(png)
-    process([i for i in chosen if i.out and i.raw.exists() and (force or i in todo or not i.out.exists())])
+            made.append(item)
+    process(made)
 
 
 # --- Post-processing ---------------------------------------------------------
@@ -516,9 +527,25 @@ OUTFIT_CLOTHES = {
 }
 
 
-def weer_screen(mascot: str, outfit: str, clock: str | None, date: str, temp: int, now: str, later: str) -> Image.Image:
-    frame = Image.new("L", (800, 480), 255)
+def draw(frame: Image.Image) -> ImageDraw.ImageDraw:
+    """Text is rasterised 1 bit per pixel (coverage >= 50 %), as on the device."""
     d = ImageDraw.Draw(frame)
+    d.fontmode = "1"
+    return d
+
+
+def weer_screen(
+    mascot: str,
+    outfit: str,
+    clock: str | None,
+    date: str,
+    temp: int,
+    now: str,
+    later: str,
+    clothes: list[str] | None = None,
+) -> Image.Image:
+    frame = Image.new("L", (800, 480), 255)
+    d = draw(frame)
     paste(frame, asset("pokemon", mascot, f"{outfit}.png"), (8, 72))
     if clock:
         d.text((336, 118), clock, font=font(128, 900), fill=0, anchor="ls")
@@ -529,7 +556,7 @@ def weer_screen(mascot: str, outfit: str, clock: str | None, date: str, temp: in
     for x, icon, label in ((548, now, "nu"), (672, later, "straks")):
         paste(frame, asset("weather", f"{icon}.png"), (x, 180))
         text_centred(d, x + 60, 326, label, font(26, 800))
-    clothes = OUTFIT_CLOTHES[outfit]
+    clothes = clothes or OUTFIT_CLOTHES[outfit]
     slot = 456 / len(clothes)
     for n, c in enumerate(clothes):
         cx = round(336 + slot * (n + 0.5))
@@ -540,7 +567,7 @@ def weer_screen(mascot: str, outfit: str, clock: str | None, date: str, temp: in
 
 def menu_screen(selected: int) -> Image.Image:
     frame = Image.new("L", (800, 480), 255)
-    d = ImageDraw.Draw(frame)
+    d = draw(frame)
     for n, (x, icon, label) in enumerate(((40, "weer", "Weer"), (420, "tekenen", "Tekenen"))):
         d.rounded_rectangle((x, 40, x + 339, 439), radius=32, outline=0, width=14 if n == selected else 6)
         paste(frame, asset("ui", f"{icon}.png"), (x + 70, 100))
@@ -559,7 +586,7 @@ def wrap(s: str, f: ImageFont.FreeTypeFont, width: int) -> list[str]:
 
 def message_screen(icon: str, message: str) -> Image.Image:
     frame = Image.new("L", (800, 480), 255)
-    d = ImageDraw.Draw(frame)
+    d = draw(frame)
     paste(frame, asset("ui", f"{icon}.png"), (300, 50))
     f = font(40, 800)
     for n, line in enumerate(wrap(message, f, 740)[:2]):
@@ -573,7 +600,12 @@ def mockups() -> None:
         "menu": menu_screen(0),
         "weer-zomer": weer_screen("beer", "zomer", "07:42", "ma 28 dec", 24, "zon", "half_bewolkt"),
         "weer-dunne-jas": weer_screen("konijn", "dunne_jas", "08:05", "di 29 dec", 14, "zon", "bewolkt"),
-        "weer-regen": weer_screen("dino", "regen", "07:51", "wo 30 dec", 4, "veel_regen", "beetje_regen"),
+        "weer-regen": weer_screen("dino", "regen", "07:51", "wo 30 dec", 9, "veel_regen", "beetje_regen"),
+        # Rain below 6 degrees: the cold outfit, plus rain boots in the row.
+        "weer-koud-regen": weer_screen(
+            "konijn", "winterjas", "08:12", "wo 30 dec", 4, "beetje_regen", "veel_regen",
+            clothes=["winterjas", "muts", "regenlaarzen"],
+        ),
         "weer-sneeuw": weer_screen("beer", "sneeuw", "07:38", "do 31 dec", -3, "sneeuw", "bewolkt"),
         "weer-ijskoud-geen-klok": weer_screen("konijn", "ijskoud", None, "vr 1 jan", -12, "mist", "zon"),
         "tekenen-leeg": message_screen("microfoon", "Houd de knop ingedrukt en vertel wat ik moet tekenen"),
@@ -611,13 +643,13 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["generate", "process", "preview", "check", "mockups", "list"])
     p.add_argument("--only", action="append", help="item key or prefix, e.g. mascot/beer/regen or weather (repeatable)")
-    p.add_argument("--force", action="store_true", help="regenerate even if the raw image is cached")
+    p.add_argument("--force", action="store_true", help="generate again even if the asset exists")
     args = p.parse_args()
     all_items = items()
     chosen = select(all_items, args.only)
     match args.command:
         case "generate":
-            generate(chosen, all_items, args.force)
+            generate(chosen, all_items, args.only, args.force)
         case "process":
             process(chosen)
         case "preview":

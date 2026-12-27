@@ -4,7 +4,7 @@ The contract between the art (`tools/generate_art.py`, `assets/`) and the firmwa
 
 ## Characters: original mascots, not Pokémon
 
-The art uses three **original** mascots instead of Pikachu, Bulbasaur and Squirtle: those are someone else's copyrighted characters, so the image tool does not draw them. The directory ids therefore differ from `docs/spec.md`:
+The art uses three **original** mascots instead of Pikachu, Bulbasaur and Squirtle. That was a deliberate choice, not a refusal by the image model: the Pokémon are someone else's copyrighted characters, so we don't draw them (nor trace the official artwork). The directory ids therefore **differ from `docs/spec.md`**:
 
 | Id (rotation index) | Name | Look |
 |---|---|---|
@@ -29,7 +29,7 @@ One family: **Nunito** (SIL Open Font License 1.1), variable font `ofl/nunito/Nu
 | Tekenen messages | ExtraBold (800) | 40 |
 | Tekenen counter "3/10", prompt line | Bold (700) | 28 |
 
-Text is always black (0) on white, no anti-aliasing greys in partial refresh (see below).
+Text is always black (0) on white and rasterised **1 bit per pixel** (a pixel is black when the glyph covers ≥ 50 % of it, e.g. FreeType mono rendering), so it looks the same on a full and a partial refresh. The mockups render text this way.
 
 ## Grey levels and partial refresh
 
