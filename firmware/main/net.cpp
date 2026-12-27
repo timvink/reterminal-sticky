@@ -26,12 +26,14 @@ constexpr char kTag[] = "net";
 constexpr EventBits_t kGotIp = 1, kFailed = 2;
 EventGroupHandle_t s_events = nullptr;
 bool s_started = false;
+constexpr int kNetworkCount = int(sizeof secrets::kNetworks / sizeof secrets::kNetworks[0]);
 
 // The network that worked last time, for a connect without scanning.
+// Every member initialised, so the compiler places it in RTC memory as is, with no constructor resetting it on wake.
 struct Last {
   int8_t index = -1;
-  uint8_t channel;
-  uint8_t bssid[6];
+  uint8_t channel = 0;
+  uint8_t bssid[6] = {};
 };
 RTC_DATA_ATTR Last s_last;
 
@@ -92,20 +94,39 @@ bool attempt(int index, const Last *hint, int timeout_ms) {
   return false;
 }
 
+// The known network with the strongest signal, from a scan (about 2 s), or -1.
+int scan() {
+  if (!s_started) {
+    ESP_ERROR_CHECK(esp_wifi_start());
+    s_started = true;
+  }
+  if (esp_wifi_scan_start(nullptr, true) != ESP_OK) return -1;
+  uint16_t n = 16;
+  wifi_ap_record_t aps[16];
+  if (esp_wifi_scan_get_ap_records(&n, aps) != ESP_OK) return -1;
+  for (uint16_t i = 0; i < n; ++i)  // sorted by signal strength
+    for (int k = 0; k < kNetworkCount; ++k)
+      if (strcmp(reinterpret_cast<const char *>(aps[i].ssid), secrets::kNetworks[k].ssid) == 0) return k;
+  return -1;
+}
+
 }  // namespace
 
 bool connect() {
   init_once();
   const int64_t start = esp_timer_get_time();
-  const int count = int(sizeof secrets::kNetworks / sizeof secrets::kNetworks[0]);
-  bool ok = s_last.index >= 0 && s_last.index < count && attempt(s_last.index, &s_last, 6000);
-  for (int i = 0; !ok && i < count; ++i) ok = attempt(i, nullptr, 10000);
+  // The last network by its channel and access point first: no scan, about a second.
+  bool ok = s_last.index >= 0 && s_last.index < kNetworkCount && attempt(s_last.index, &s_last, 5000);
+  if (!ok) {
+    const int k = scan();
+    ok = k >= 0 && attempt(k, nullptr, 10000);
+  }
   if (ok) {
     ESP_LOGI(kTag, "Joined %s in %lld ms", secrets::kNetworks[s_last.index].ssid,
              (esp_timer_get_time() - start) / 1000);
   } else {
     s_last.index = -1;
-    ESP_LOGW(kTag, "No known network");
+    ESP_LOGW(kTag, "No known network (%lld ms)", (esp_timer_get_time() - start) / 1000);
     disconnect();
   }
   return ok;

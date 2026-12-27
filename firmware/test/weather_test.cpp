@@ -69,7 +69,7 @@ TEST(parses_open_meteo_sample) {
   CHECK_NEAR(a.feels_like_c, 4.8, 1e-4);
   CHECK(!a.rain && !a.heavy_rain && !a.snow);
   CHECK_STR(sky_id(sky_now(w)), "bewolkt");
-  CHECK_STR(sky_id(sky_later(w, kOffset)), "bewolkt");  // 15:00-20:00: codes 3,2,1,3,3,3
+  CHECK_STR(sky_id(sky_later(w, kOffset)), "beetje_regen");  // the hours 15:00-21:00: codes 2,1,3,3,3,51
 }
 
 TEST(rejects_incomplete_open_meteo) {
@@ -159,7 +159,12 @@ TEST(rain_thresholds) {
   w.hours[2].precipitation_mm = 0.3f;
   CHECK_STR(outfit_id(advise(w).outfit), "regen");  // warm rain is still rain
   w = flat(15);
-  w.hours[5].precipitation_probability = 90;  // 19:00: after the window
+  w.hours[0].precipitation_mm = 5;  // 14:00: the rain of 13:00-14:00, before now
+  CHECK(!advise(w).rain);
+  w.hours[4].precipitation_probability = 90;  // 18:00: 17:00-18:00, overlaps the window up to 17:45
+  CHECK(advise(w).rain);
+  w = flat(15);
+  w.hours[5].precipitation_probability = 90;  // 19:00: 18:00-19:00, after the window
   CHECK(!advise(w).rain);
 }
 
@@ -181,11 +186,11 @@ TEST(cold_rain_keeps_outfit_with_boots) {
 
 TEST(heavy_rain_always_boots) {
   Weather w = flat(3);
-  w.hours[0].precipitation_mm = 2.0f;
+  w.hours[1].precipitation_mm = 2.0f;
   Advice a = advise(w);
   CHECK(a.rain && a.heavy_rain);
   CHECK_STR(clothes(a), "winterjas,muts,regenlaarzen");
-  w.hours[0].precipitation_mm = 1.99f;
+  w.hours[1].precipitation_mm = 1.99f;
   CHECK(!advise(w).heavy_rain);
   w = flat(14);
   w.hours[2].precipitation_mm = 5;
@@ -238,9 +243,9 @@ TEST(wmo_table) {
 TEST(later_is_worst_of_next_six_hours) {
   Weather w = flat(10);
   w.weather_code = 0;
-  w.hours[0].weather_code = 95;  // the current hour does not count
-  w.hours[6].weather_code = 63;  // 20:00, the 6th hour after
-  w.hours[7].weather_code = 95;  // 21:00, too far
+  w.hours[1].weather_code = 95;  // 14:00-15:00, the current hour: does not count
+  w.hours[7].weather_code = 63;  // 20:00-21:00, starts within 6 hours
+  w.hours[8].weather_code = 95;  // 21:00-22:00, too far
   CHECK_STR(sky_id(sky_now(w)), "zon");
   CHECK_STR(sky_id(sky_later(w, kOffset)), "veel_regen");
 }
@@ -250,8 +255,8 @@ TEST(later_stays_within_today) {
   const int64_t ten_pm = kHour + 8 * 3600;  // 22:00 CET
   w.time = ten_pm + 1800;
   for (size_t i = 0; i < kMaxHours; i++) w.hours[i] = {ten_pm + int64_t(i) * 3600, 10, 0, 0, 0, 0};
-  w.hours[2].weather_code = 95;  // 00:00 tomorrow
-  CHECK_STR(sky_id(sky_later(w, kOffset)), "zon");  // only 23:00 is left today
+  w.hours[3].weather_code = 95;  // 00:00-01:00 tomorrow
+  CHECK_STR(sky_id(sky_later(w, kOffset)), "zon");  // only 23:00-24:00 is left today
   w.time = ten_pm + 3600 + 1800;  // 23:30: nothing left today, so tomorrow's hours count
   CHECK_STR(sky_id(sky_later(w, kOffset)), "onweer");
   w.hour_count = 2;  // no hours after the current one at all

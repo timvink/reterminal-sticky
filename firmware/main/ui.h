@@ -28,7 +28,7 @@ struct Screen {
   Weather weather;
   uint8_t character;  // index into assets::kCharacters
   int16_t year;
-  uint8_t month, day, weekday;  // 1-12, 1-31, 0 = Sunday
+  uint8_t month, day, weekday;  // 1-12, 1-31 (0: date unknown, not shown), 0 = Sunday
   int8_t hour, minute;          // hour < 0: the clock is hidden
   // Menu
   uint8_t selected;  // 0 Weer, 1 Tekenen

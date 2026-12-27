@@ -12,10 +12,12 @@ constexpr int kSkyCount = 8;
 const char *sky_id(Sky sky);  // "zon", "half_bewolkt", ...
 Sky sky_from_wmo(int code);   // the table in docs/weer-layout.md; unknown codes give Bewolkt
 
+// One hourly entry of Open-Meteo. The apparent temperature is the value at `time`; precipitation, its
+// probability, snowfall and (for precipitation) the weather code describe the hour before `time`.
 struct Hour {
-  int64_t time;                   // unix seconds, start of the hour
+  int64_t time;                   // unix seconds, on the hour
   float feels_like_c;             // apparent temperature
-  float precipitation_mm;         // over the hour
+  float precipitation_mm;         // over the hour before
   int precipitation_probability;  // percent
   float snowfall_cm;
   int weather_code;               // WMO
@@ -38,8 +40,8 @@ extern const char kOpenMeteoQuery[];
 // Parses the JSON body of https://api.open-meteo.com/v1/forecast?<kOpenMeteoQuery>. False if a field is missing.
 bool parse_open_meteo(const char *json, size_t len, Weather &out);
 
-// "nu": the current weather code. "straks": the worst sky over the hours after the current one, at most 6, and only
-// those of the same local day (utc_offset_s), unless none are left today.
+// "nu": the current weather code. "straks": the worst sky over the hours that start after now and within 6 hours,
+// only those of the same local day (utc_offset_s), unless none are left today.
 Sky sky_now(const Weather &w);
 Sky sky_later(const Weather &w, int utc_offset_s);
 
@@ -63,9 +65,8 @@ struct Advice {
   bool rain, heavy_rain, snow;
 };
 
-// The spec's table: the coldest feels-like temperature from now through the next 3 hours (the current value and
-// every hour that starts before w.time + 3 h), with the rain, heavy rain and snow overrides, and the clothing row
-// of docs/weer-layout.md.
+// The spec's table: the coldest feels-like temperature from now through the next 3 hours, with the rain, heavy rain
+// and snow overrides over the same time, and the clothing row of docs/weer-layout.md.
 Advice advise(const Weather &w);
 
 }  // namespace sticky

@@ -11,6 +11,7 @@
 
 #include "assets.h"
 #include "board.h"
+#include "civil.h"
 #include "config.h"
 #include "display.h"
 #include "drawings.h"
@@ -43,6 +44,8 @@ constexpr int kAwakeAfterInputS = 20;  // on battery, Weer stays awake this long
 constexpr int kMaxPartials = 30;        // then a full refresh, against ghosting
 constexpr bool kTouchWakes = false;     // touch rail off in deep sleep: docs/power.md
 constexpr int kPollMs = 20;
+constexpr int kDebounceMs = 30;
+constexpr int kWeatherMaxAgeS = 6 * 3600;  // older weather isn't shown: the clothes could be wrong
 
 // --- State that survives deep sleep ----------------------------------------------------------------------------
 
@@ -51,8 +54,8 @@ struct Saved {
   bool shown_valid;          // false after a cold boot: unknown, so the next refresh is a full one
   uint16_t partials;         // partial refreshes since the last full one
   int64_t last_fetch;        // unix time of the last weather fetch attempt, 0 = never
+  int64_t weather_time;      // of the last good one
   ui::Weather weather;       // from the last good fetch
-  bool time_synced;          // the clock was set from SNTP since this firmware started
 };
 RTC_DATA_ATTR Saved s;
 
@@ -71,16 +74,11 @@ std::tm local(std::time_t t) {
 
 sticky::Moment moment(const std::tm &lt) { return {lt.tm_wday, lt.tm_hour * 60 + lt.tm_min}; }
 
-int utc_offset(std::time_t t) {
-  std::tm u, l;
-  gmtime_r(&t, &u);
-  localtime_r(&t, &l);
-  int d = (l.tm_hour - u.tm_hour) * 3600 + (l.tm_min - u.tm_min) * 60;
-  if (l.tm_yday != u.tm_yday) d += (l.tm_yday > u.tm_yday || l.tm_yday == 0) && u.tm_yday != 0 ? 86400 : -86400;
-  return d;
-}
+// Seconds east of UTC at t.
+int utc_offset(std::time_t t) { return int(utc_seconds(local(t)) - t); }
 
-int minutes_since_fetch(std::time_t t) { return s.last_fetch == 0 ? -1 : int((t - s.last_fetch) / 60); }
+// Whole minutes on the clock since the last fetch, so a fetch at 07:30:05 is due again at 08:00:00.
+int minutes_since_fetch(std::time_t t) { return s.last_fetch == 0 ? -1 : int(t / 60 - s.last_fetch / 60); }
 
 // The time from the PCF8563, which keeps time through deep sleep far better than the chip's RC oscillator.
 void load_time() {
@@ -99,7 +97,7 @@ void fetch_weather() {
   s.last_fetch = now();
   if (!net::connect()) return;
   if (net::sync_time()) {
-    s_time_ok = s.time_synced = true;
+    s_time_ok = true;
     s.last_fetch = now();
   }
   char url[512];
@@ -109,6 +107,7 @@ void fetch_weather() {
   sticky::Weather w;
   if (r.status == 200 && sticky::parse_open_meteo(reinterpret_cast<const char *>(r.body), r.len, w)) {
     const sticky::Advice a = sticky::advise(w);
+    s.weather_time = now();
     ui::Weather &u = s.weather;
     u.valid = true;
     u.temperature = int8_t(lroundf(w.temperature_c));
@@ -130,16 +129,18 @@ void fetch_weather() {
 
 // The Weer fields that follow the clock. The clock shows while awake, and while asleep only in its hours.
 void follow_clock(ui::Screen &w, bool awake) {
-  const std::tm lt = local(now());
+  const std::time_t t = now();
+  const std::tm lt = local(t);
   w.year = int16_t(lt.tm_year + 1900);
   w.month = uint8_t(lt.tm_mon + 1);
-  w.day = uint8_t(lt.tm_mday);
+  w.day = uint8_t(s_time_ok ? lt.tm_mday : 0);  // 0: no date either
   w.weekday = uint8_t(lt.tm_wday);
   const bool clock = s_time_ok && (awake || sticky::clock_shown(moment(lt)));
   w.hour = int8_t(clock ? lt.tm_hour : -1);
   w.minute = int8_t(clock ? lt.tm_min : 0);
   w.character = uint8_t(assets::kCharacterCount ? lt.tm_yday % assets::kCharacterCount : 0);
   w.weather = s.weather;
+  if (t - s.weather_time > kWeatherMaxAgeS) w.weather.valid = false;
 }
 
 // A full (grey) refresh when the picture changes: another view, new weather or character, a drawing.
@@ -160,19 +161,20 @@ void present(const ui::Screen &want, bool force_full = false) {
   sticky::Canvas frame(s_frame);
   ui::render(want, frame);
   const bool full = force_full || !s.shown_valid || s.partials >= kMaxPartials || needs_full(s.shown, want);
+  esp_err_t err;
   if (full) {
-    display::show_gray4(s_frame);
+    err = display::show_gray4(s_frame);
     s.partials = 0;
   } else {
     sticky::Canvas prev(s_prev);
     ui::render(s.shown, prev);  // the frame on the panel, drawn again: it may not be in memory after deep sleep
     frame.to_mono(s_mono);
     prev.to_mono(s_prev_mono);
-    display::show_mono(s_mono, s_prev_mono);
+    err = display::show_mono(s_mono, s_prev_mono);
     ++s.partials;
   }
   s.shown = want;
-  s.shown_valid = true;
+  s.shown_valid = err == ESP_OK;  // after a failed refresh the panel's content is unknown: the next one is full
 }
 
 // --- Input -----------------------------------------------------------------------------------------------------
@@ -196,8 +198,9 @@ class Buttons {
     const int64_t t = esp_timer_get_time();
     for (int i = 0; i < 3; ++i) {
       const bool d = level(i);
-      if (d == down_[i]) continue;
+      if (d == down_[i] || t - changed_[i] < kDebounceMs * 1000) continue;  // the AI button has no RC filter
       down_[i] = d;
+      changed_[i] = t;
       if (ignore_[i]) {
         ignore_[i] = d;
         continue;
@@ -223,7 +226,7 @@ class Buttons {
     return gpio_get_level(pins[i]) == 0;
   }
   bool down_[3], ignore_[3];
-  int64_t since_[3] = {};
+  int64_t since_[3] = {}, changed_[3] = {};
 };
 
 // --- Tekenen ---------------------------------------------------------------------------------------------------
@@ -252,11 +255,18 @@ ui::Note make_drawing(const uint8_t *wav, size_t wav_bytes) {
   ESP_LOGI(kTag, "Drawing %s submitted", info.id);
   ui::Note note = ui::Note::Failed;
   snprintf(url, sizeof url, "%s/api/drawings/%s", config::kDrawingsUrl, info.id);
-  for (int i = 0; i < 90 && info.status == sticky::DrawingStatus::Pending; ++i) {
+  // Poll for at most 2 minutes (a drawing takes 7-20 s); three failed requests in a row mean the service is gone.
+  const int64_t deadline = esp_timer_get_time() + 120 * kSecond;
+  for (int failures = 0; info.status == sticky::DrawingStatus::Pending && esp_timer_get_time() < deadline;) {
     vTaskDelay(pdMS_TO_TICKS(2000));
     r = net::request("GET", url, secrets::kDrawingsToken, nullptr, nullptr, 0, 2048);
-    if (r.status == 200) sticky::parse_drawing(reinterpret_cast<const char *>(r.body), r.len, info);
+    const bool got = r.status == 200 && sticky::parse_drawing(reinterpret_cast<const char *>(r.body), r.len, info);
     net::release(r);
+    failures = got ? 0 : failures + 1;
+    if (failures == 3) {
+      net::disconnect();
+      return ui::Note::Offline;
+    }
   }
   if (info.status == sticky::DrawingStatus::Done) {
     snprintf(url, sizeof url, "%s/api/drawings/%s.raw", config::kDrawingsUrl, info.id);
@@ -348,9 +358,7 @@ void print_battery_history() {
 
 // --- The app ---------------------------------------------------------------------------------------------------
 
-void run() {
-  const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-  const uint64_t ext1 = cause == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0;
+void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
   const bool by_user = ext1 != 0;
   const bool cold = !board::woke_from_deep_sleep();
   if (cold) {
@@ -496,12 +504,15 @@ void run() {
 }  // namespace
 
 extern "C" void app_main() {
+  // First, before anything can sleep and overwrite them.
+  const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  const uint64_t ext1 = cause == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0;
   esp_log_level_set("*", ESP_LOG_INFO);
   esp_log_level_set("gpio", ESP_LOG_WARN);
   ESP_ERROR_CHECK(board::init());
-  // On battery the chip light-sleeps whenever it waits (the panel's busy line, input polling, Wi-Fi). On USB it
-  // doesn't, so the console stays reliable.
-  esp_pm_config_t pm = {.max_freq_mhz = 160, .min_freq_mhz = 40, .light_sleep_enable = !board::usb_powered()};
+  // The clock drops to 40 MHz while it waits. No automatic light sleep: it would float every pin it doesn't
+  // explicitly keep (the power latch, the panel's and touch's rails), see docs/power.md.
+  esp_pm_config_t pm = {.max_freq_mhz = 160, .min_freq_mhz = 40, .light_sleep_enable = false};
   esp_pm_configure(&pm);
   if (nvs_flash_init() != ESP_OK) {
     nvs_flash_erase();
@@ -520,5 +531,5 @@ extern "C" void app_main() {
   s_prev_mono = static_cast<uint8_t *>(heap_caps_malloc(sticky::Canvas::kMonoBytes, MALLOC_CAP_SPIRAM));
   float c;
   if (sensors::room_temperature(c)) display::set_temperature(c);
-  run();
+  run(cause, ext1);
 }

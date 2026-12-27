@@ -1,6 +1,7 @@
 #include "sensors.h"
 
 #include "board.h"
+#include "civil.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -38,22 +39,21 @@ uint8_t crc8(const uint8_t *d, int n) {
   return crc;
 }
 
-// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's days_from_civil); newlib has no timegm().
-int64_t days_from_civil(int y, int m, int d) {
-  y -= m <= 2;
-  const int64_t era = (y >= 0 ? y : y - 399) / 400;
-  const int yoe = int(y - era * 400);
-  const int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-  const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-  return era * 146097 + doe - 719468;
-}
-
 }  // namespace
 
 esp_err_t init() {
   ESP_RETURN_ON_ERROR(add(0x44, s_sht40), kTag, "sht40");
   ESP_RETURN_ON_ERROR(add(0x55, s_gauge), kTag, "bq27220");
   ESP_RETURN_ON_ERROR(add(0x51, s_rtc), kTag, "pcf8563");
+  // The PCF8563 puts out 32 kHz after power-up, into a 10K pull-up: about 0.16 mA for nothing.
+  if (!pcf8563_disable_clkout(s_rtc)) ESP_LOGW(kTag, "RTC clock output not disabled");
+  // The IMU isn't used: accelerometer and gyroscope to power-down (CTRL1_XL, CTRL2_G), whatever earlier firmware set.
+  i2c_master_dev_handle_t imu;
+  if (add(0x6A, imu) == ESP_OK) {
+    const uint8_t off[][2] = {{0x10, 0x00}, {0x11, 0x00}};
+    for (const auto &w : off) i2c_master_transmit(imu, w, 2, kTimeoutMs);
+    i2c_master_bus_rm_device(imu);
+  }
   uint16_t design = 0;
   if (gauge_word(0x3C, design) && design != 7500)
     ESP_LOGW(kTag, "Gauge design capacity %u, not the stock 7500: battery figures may be off", design);
@@ -82,8 +82,7 @@ bool battery(Battery &out) {
 bool rtc_read(std::time_t &utc) {
   std::tm t = {};
   if (!pcf8563_get_time(s_rtc, t)) return false;
-  utc = std::time_t(days_from_civil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday) * 86400 + t.tm_hour * 3600 +
-                    t.tm_min * 60 + t.tm_sec);
+  utc = utc_seconds(t);
   return true;
 }
 

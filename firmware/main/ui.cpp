@@ -39,7 +39,7 @@ void weer(const Screen &s, Canvas &c) {
     snprintf(clock, sizeof clock, "%02d:%02d", s.hour, s.minute);
     c.text(font::clock, 336, 118, clock);
     c.text(font::date, 336, 166, text);
-  } else {
+  } else if (s.day > 0) {
     c.text(font::black64, 336, 90, text);  // a clock that isn't updated would be wrong: the date takes its place
   }
   const Weather &w = s.weather;
