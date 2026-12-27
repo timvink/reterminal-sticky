@@ -81,18 +81,24 @@ x: 0        336                                        792 800
 
 ### Clothes per outfit (icons left to right)
 
+The outfit and the clothes follow `docs/spec.md` ("What to wear"); this is the icon order.
+
 | Outfit | Icons |
 |---|---|
 | `zomer` | `t_shirt`, `korte_broek`, `sandalen` |
 | `trui` | `trui`, `schoenen` |
 | `dunne_jas` | `dunne_jas`, `schoenen` |
 | `jas` | `jas`, `schoenen` |
-| `winterjas` | `winterjas`, `muts` |
+| `winterjas` | `winterjas`, [`muts`], `schoenen` |
 | `ijskoud` | `winterjas`, `muts`, `sjaal`, `wanten` |
 | `regen` | `regenjas`, `regenlaarzen` |
-| `sneeuw` | `winterjas`, `muts`, `wanten`, `snowboots` |
+| `sneeuw` | `winterjas`, [`muts`], [`wanten`], `snowboots` |
 
-Rain below 6 °C or heavy rain: replace `schoenen` by `regenlaarzen`, or append `regenlaarzen` if there are no shoes. If that makes 5 icons (`ijskoud` + rain), drop `sjaal` (the mascot still wears it).
+[`muts`] only when the actual temperature is ≤ 3 °C or the feels-like ≤ 0 °C; [`wanten`] only below −2 °C feels-like.
+
+Rain below 4 °C feels-like, or heavy rain: `regenlaarzen` instead of `schoenen`. `ijskoud` + rain: `winterjas`, `muts`, `wanten`, `regenlaarzen` (the sjaal is dropped to stay at 4 icons; the mascot still wears it).
+
+The mascot art always shows the full outfit: the `winterjas` and `sneeuw` mascots wear a hat (and `sneeuw` mittens) even when the row leaves `muts`/`wanten` out.
 
 ### Labels (one per clothing icon)
 
@@ -146,11 +152,11 @@ All message screens share one layout: an icon in the middle and one or two lines
 
 | State | Icon | Message |
 |---|---|---|
-| No drawings yet | `microfoon` | Houd de knop ingedrukt en vertel wat ik moet tekenen |
+| Start (Tekenen opens here) | `microfoon` | Houd de knop ingedrukt en vertel wat ik moet tekenen |
 | Recording | `microfoon` | Ik luister… |
 | Working | `potlood` | Ik ben aan het tekenen… |
 | `not_understood` | `niet_verstaan` | Ik verstond je niet, probeer het nog eens |
-| `rejected` | `niet_verstaan` | Dat teken ik niet, vraag iets anders |
+| `refused`, `rejected` | `mag_niet` | Dat mag ik niet tekenen, probeer iets anders |
 | `failed` | `niet_verstaan` | Het lukte niet, probeer het nog eens |
 | Homelab unreachable | `geen_verbinding` | Tekenen werkt alleen thuis |
 

@@ -190,6 +190,10 @@ UI = {
     "microfoon": "a big friendly old-fashioned microphone on a short stand",
     "potlood": "a big pencil, tilted, drawing a curly scribble line",
     "niet_verstaan": "a big cartoon ear next to a big bold question mark",
+    "mag_niet": "a cute friendly pencil character with a big kind smile and big eyes, gently "
+    "wagging one raised finger side to side in a soft 'no, not that one' gesture, with two small "
+    "motion lines beside the finger; warm and reassuring, not angry, not scary, no cross, no "
+    "stop sign",
     "geen_verbinding": "a simple house with a big wifi signal symbol (three thick arcs and a "
     "dot) above its roof; the wifi symbol is crossed out by one very thick black X; all shapes "
     "large and bold",
@@ -649,9 +653,9 @@ def mockups() -> None:
         "weer-zomer": weer_screen("beer", "zomer", "07:42", "ma 28 dec", 24, "zon", "half_bewolkt"),
         "weer-dunne-jas": weer_screen("konijn", "dunne_jas", "08:05", "di 29 dec", 14, "zon", "bewolkt"),
         "weer-regen": weer_screen("dino", "regen", "07:51", "wo 30 dec", 9, "veel_regen", "beetje_regen"),
-        # Rain below 6 degrees: the cold outfit, plus rain boots in the row.
+        # Rain below 4 degrees feels-like: the cold outfit, rain boots instead of shoes.
         "weer-koud-regen": weer_screen(
-            "konijn", "winterjas", "08:12", "wo 30 dec", 4, "beetje_regen", "veel_regen",
+            "konijn", "winterjas", "08:12", "wo 30 dec", 2, "beetje_regen", "veel_regen",
             clothes=["winterjas", "muts", "regenlaarzen"],
         ),
         "weer-sneeuw": weer_screen("beer", "sneeuw", "07:38", "do 31 dec", -3, "sneeuw", "bewolkt"),
@@ -660,6 +664,7 @@ def mockups() -> None:
         "tekenen-luisteren": message_screen("microfoon", "Ik luister…"),
         "tekenen-bezig": message_screen("potlood", "Ik ben aan het tekenen…"),
         "tekenen-niet-verstaan": message_screen("niet_verstaan", "Ik verstond je niet, probeer het nog eens"),
+        "tekenen-mag-niet": message_screen("mag_niet", "Dat mag ik niet tekenen, probeer iets anders"),
         "tekenen-geen-verbinding": message_screen("geen_verbinding", "Tekenen werkt alleen thuis"),
     }
     for name, frame in screens.items():
