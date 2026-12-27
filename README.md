@@ -26,7 +26,7 @@ The SHT40, IMU, RTC and fuel gauge share I2C1 (SDA GPIO1, SCL GPIO0). The full p
 
 ESP-IDF C++ in [firmware/](firmware/), built on Seeed's open [ESP-IDF examples](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/main/examples/esp-idf) (see [firmware/components/README.md](firmware/components/README.md)).
 
-- **Weer** (default): a character dressed for the weather in Haarlem, the clothes to wear with their Dutch names, the time, the date, the temperature, and the weather now and later today (Open-Meteo, fetched every 30 minutes by day).
+- **Weer** (default): a character dressed for the weather in Haarlem, the clothes to wear with their Dutch names, the time, the date, the temperature, and the weather now and later today (Open-Meteo, fetched every hour by day).
 - **Tekenen**: hold the AI button and say what to draw; the homelab's drawing service (`sticky-drawings` in the homelab repo) turns it into a coloring-book picture. The last 10 are kept on the device.
 - Press a button for the menu. Touch works while it is awake; in deep sleep only the buttons wake it.
 

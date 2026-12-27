@@ -35,22 +35,22 @@ Found in the schematic and not used: the PCF8563's interrupt (RTC_INTn) drives t
 - **Panel power only during a refresh.** The rail is switched on, left 100 ms to settle (as in Seeed's drivers), the controller is reset and refreshed and put in its deep sleep, and the rail goes off again, with every line to the panel low so none feeds it through its protection diodes. A partial refresh still works this way (0.86 s including the settling), because the controller never needed anything from before.
 - **Deep sleep between events**, with what the panel shows kept in RTC memory (a `ui::Screen` of a few dozen bytes). Each wake draws the previous frame again for the partial refresh. Light sleep was not needed: a deep-sleep wake is fast enough, and automatic light sleep would float the pins that hold the power latch and the panel's and touch's rails (ESP-IDF isolates every GPIO in light sleep unless told otherwise).
 - **Time** comes from the PCF8563 at every wake: the chip's own RC clock, which times deep sleep, drifts by up to a few seconds a minute. The firmware wakes a second after the minute and, if the RC clock was fast, waits for it.
-- **Clock schedule** ([schedule.cpp](../firmware/components/logic/schedule.cpp)): the clock shows and changes every minute on weekdays 06:30–09:00 and 14:00–20:00, and at weekends 07:00–20:00. Outside those hours the date takes its place, because a clock that isn't updated every minute would show a wrong time. Pressing a button shows the clock while the Sticky is awake.
-- **Weather** every 30 minutes from 06:00 to 21:00 (Wi-Fi on for a few seconds, also setting the clock from SNTP), each followed by a grey full refresh, which also clears the ghosting of the minute updates.
+- **Clock schedule** ([schedule.cpp](../firmware/components/logic/schedule.cpp)): every minute from 07:45 to 09:15 on all days; on the five-minute marks during the rest of its hours, weekdays 06:30–09:15 and 14:00–20:00, weekends 07:00–20:00. It wakes on the mark, so the time is exact when drawn. Outside those hours the date takes its place. Pressing a button shows the clock, every minute, while the Sticky is awake.
+- **Weather** every hour on the hour from 06:00 to 20:00 (Wi-Fi on for about 2.5 s, also setting the clock from SNTP), each followed by a grey full refresh, which also clears the trace of the partial updates.
 - **Wake sources**: the timer, and any button. A button opens the menu; touch works while awake (60 s in the menu, 5 minutes in Tekenen, 20 s on Weer after the last input).
 - **Touch in sleep**: off. Touch-to-wake works, but the GT911 in normal mode adds 3–5 mA, 75–120 mAh a day, more than the whole budget. Gesture mode is cheaper but asserts INT on entry, so it can't wake the chip. Waking on touch needs INT idle when sleep starts (clear the GT911's status first), or the chip wakes at once; that code is in the spike.
 - **On USB** it stays awake, shows the clock all the time and responds at once.
 
 ## Budget
 
-Estimated, per day; the hourly battery history replaces this with measurements.
+Per day, from the measured times and currents where there are any; the hourly battery history replaces it with measurements. A clock wake is about 0.45 s of boot and drawing with the chip at about 30 mA (estimated; the panel's rail is off), then the partial refresh: 0.85 s (measured) at about 35 mA (21.6 mA for the rail and about 10 mA for the chip, measured, plus the panel's drive, estimated). A weather wake adds Wi-Fi (join 1.4 s, SNTP and HTTPS 0.8 s, measured) at about 100 mA (datasheet) and a 1.57 s grey refresh.
 
 | Item | How often | Charge |
 |---|---|---|
-| Clock minute: wake, draw, partial refresh (about 1.2 s at about 45 mA) | ~590 a day (8.5 h on weekdays, 13 h at weekends) | ~9 mAh |
-| Weather: Wi-Fi, SNTP, HTTPS, grey refresh (about 5 s at about 80 mA) | 31 | ~4 mAh |
-| Deep sleep floor (measured below 0.5 mA; 0.05–0.2 mA by the datasheets of the chip, gauge, RTC and regulators) | 24 h | 1–12 mAh |
-| Using it: menu, Tekenen, a few drawings (about 10 mA awake) | a few times | ~5 mAh |
-| **Total** | | **~19–30 mAh** |
+| Clock: wake, draw, partial refresh (about 44 mA·s) | ~180 a day: 90 per-minute (07:45–09:15), ~90 on the five-minute marks (weekdays ~89, weekends ~139), less those that fetch | ~2.2 mAh |
+| Weather: Wi-Fi, SNTP, HTTPS, grey refresh (about 300 mA·s) | 15 | ~1.3 mAh |
+| Deep sleep floor (measured below 0.5 mA; about 0.1 mA by the datasheets of the chip, gauge, charger, RTC and regulators) | 24 h | ~2.4 mAh (at most 12) |
+| Using it: menu, Tekenen, a couple of drawings (about 1 mAh each: Wi-Fi on for the 15–20 s the service takes) | a few times | ~3 mAh |
+| **Total** | | **~9 mAh (at most ~19)** |
 
-That is three to five weeks on a full charge (750 mAh, 90 % usable), above the two-week target. The floor is the uncertain part: the gauge can't resolve it, so the hourly battery history after a day on battery is the check.
+That is about ten weeks on a full charge (750 mAh, 90 % usable), and still five weeks if the floor were as high as the gauge can't rule out: well above the two-week target. The old schedule (every minute for 8.5–13 hours a day, weather every 30 minutes) came to about 15 mAh a day. The floor is the uncertain part, so the hourly battery history after a day on battery is the check.

@@ -24,24 +24,29 @@ TEST(add_minutes_rolls_over_days) {
 }
 
 TEST(weekday_clock_periods) {
-  CHECK(!clock_shown(at(kMon, 6, 29)));
-  CHECK(clock_shown(at(kMon, 6, 30)));
-  CHECK(clock_shown(at(kMon, 8, 59)));
-  CHECK(!clock_shown(at(kMon, 9, 0)));
-  CHECK(!clock_shown(at(kFri, 13, 59)));
-  CHECK(clock_shown(at(kFri, 14, 0)));
-  CHECK(clock_shown(at(kFri, 19, 59)));
-  CHECK(!clock_shown(at(kFri, 20, 0)));
+  CHECK_EQ(clock_interval(at(kMon, 6, 29)), 0);
+  CHECK_EQ(clock_interval(at(kMon, 6, 30)), 5);
+  CHECK_EQ(clock_interval(at(kMon, 7, 44)), 5);
+  CHECK_EQ(clock_interval(at(kMon, 7, 45)), 1);
+  CHECK_EQ(clock_interval(at(kMon, 9, 14)), 1);
+  CHECK_EQ(clock_interval(at(kMon, 9, 15)), 0);
+  CHECK_EQ(clock_interval(at(kFri, 13, 59)), 0);
+  CHECK_EQ(clock_interval(at(kFri, 14, 0)), 5);
+  CHECK_EQ(clock_interval(at(kFri, 19, 59)), 5);
+  CHECK_EQ(clock_interval(at(kFri, 20, 0)), 0);
   CHECK(!clock_shown(at(kMon, 0, 0)));
+  CHECK(clock_shown(at(kMon, 8, 0)));
 }
 
 TEST(weekend_clock_periods) {
-  CHECK(!clock_shown(at(kSat, 6, 30)));
-  CHECK(!clock_shown(at(kSun, 6, 59)));
-  CHECK(clock_shown(at(kSun, 7, 0)));
-  CHECK(clock_shown(at(kSat, 11, 0)));  // no gap at midday
-  CHECK(clock_shown(at(kSat, 19, 59)));
-  CHECK(!clock_shown(at(kSat, 20, 0)));
+  CHECK_EQ(clock_interval(at(kSat, 6, 30)), 0);
+  CHECK_EQ(clock_interval(at(kSun, 6, 59)), 0);
+  CHECK_EQ(clock_interval(at(kSun, 7, 0)), 5);
+  CHECK_EQ(clock_interval(at(kSun, 7, 45)), 1);  // every minute on all days
+  CHECK_EQ(clock_interval(at(kSat, 9, 15)), 5);
+  CHECK_EQ(clock_interval(at(kSat, 11, 0)), 5);  // no gap at midday
+  CHECK_EQ(clock_interval(at(kSat, 19, 59)), 5);
+  CHECK_EQ(clock_interval(at(kSat, 20, 0)), 0);
 }
 
 TEST(weather_hours_and_due) {
@@ -50,36 +55,47 @@ TEST(weather_hours_and_due) {
   CHECK(weather_hours(at(kSun, 20, 59)));
   CHECK(!weather_hours(at(kSun, 21, 0)));
   CHECK(weather_due(at(kMon, 12, 0), -1));
-  CHECK(!weather_due(at(kMon, 12, 0), 29));
-  CHECK(weather_due(at(kMon, 12, 0), 30));
+  CHECK(weather_due(at(kMon, 12, 0), 60));
+  CHECK(weather_due(at(kMon, 12, 0), 30));   // a fetch at 11:30 (after a boot): back on the hour
+  CHECK(!weather_due(at(kMon, 12, 0), 29));  // a boot at 11:31 fetched: the next is at 13:00
+  CHECK(!weather_due(at(kMon, 12, 30), 60));  // only on the hour
+  CHECK(weather_due(at(kMon, 12, 30), 90));   // unless it is long overdue
   CHECK(!weather_due(at(kMon, 23, 0), 300));
 }
 
-TEST(wakes_every_minute_while_the_clock_shows) {
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 7, 15), 5), 1);
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 8, 59), 5), 1);  // 09:00 hides the clock
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 6, 29), 5), 1);  // 06:30 shows it
+TEST(wakes_every_minute_from_07_45) {
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 7, 45), 5), 1);
+  CHECK_EQ(minutes_to_next_wake(at(kSun, 8, 31), 31), 1);
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 9, 14), 14), 1);  // 09:15 hides the clock on weekdays
+  CHECK_EQ(minutes_to_next_wake(at(kSat, 9, 14), 14), 1);  // and goes to five minutes at weekends
+}
+
+TEST(wakes_on_the_five_minute_marks) {
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 6, 29), 29), 1);  // 06:30 shows the clock
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 6, 30), 30), 5);
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 6, 31), 31), 4);
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 7, 40), 40), 5);  // 07:45: every minute from then
+  CHECK_EQ(minutes_to_next_wake(at(kSat, 15, 7), 7), 3);
+  CHECK_EQ(minutes_to_next_wake(at(kFri, 19, 55), 55), 5);  // 20:00 hides the clock (and fetches)
 }
 
 TEST(wakes_for_weather_between_clock_periods) {
-  // Monday 09:00, last fetch 10 minutes ago: next fetch at 09:20.
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 9, 0), 10), 20);
-  // 13:50, fetched 5 minutes ago: the clock at 14:00 comes before the next fetch at 14:15.
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 13, 50), 5), 10);
+  // Monday 09:15, fetched at 09:00: the next fetch at 10:00.
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 9, 15), 15), 45);
+  // 13:00 after a fetch: the clock at 14:00 is the next wake, and fetches then.
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 13, 0), 0), 60);
   // Never fetched in weather hours: right away.
   CHECK_EQ(minutes_to_next_wake(at(kMon, 10, 0), -1), 1);
+  // Booted at 10:40 and fetched: 11:00 is too soon, 12:00 is the next.
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 10, 40), 0), 80);
 }
 
 TEST(sleeps_through_the_night) {
-  // Monday 20:00 (clock just hidden), fetched 2 minutes ago: fetches at 20:28 and 20:58, then midnight for the date.
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 20, 0), 2), 28);
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 20, 58), 0), hm(3, 2));  // 21:00 ends weather hours: midnight
-  CHECK_EQ(minutes_to_next_wake(at(kMon, 21, 30), 60), hm(2, 30));
-  // Tuesday 00:00, fetched at 20:58: next is the first fetch at 06:00.
-  CHECK_EQ(minutes_to_next_wake(at(2, 0, 0), 182), hm(6, 0));
-  // Saturday 00:00: the same, the weekend clock starts later than the weather.
-  CHECK_EQ(minutes_to_next_wake(at(kSat, 0, 0), 182), hm(6, 0));
-  // Saturday 06:00 after a fetch: 06:30, then the clock from 07:00.
-  CHECK_EQ(minutes_to_next_wake(at(kSat, 6, 0), 0), 30);
-  CHECK_EQ(minutes_to_next_wake(at(kSat, 6, 30), 0), 30);
+  // Monday 20:00 (clock just hidden), fetched now: the last fetch at 21:00 is outside weather hours, so midnight.
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 20, 0), 0), hm(4, 0));
+  CHECK_EQ(minutes_to_next_wake(at(kMon, 21, 30), 90), hm(2, 30));
+  // Tuesday 00:00, fetched at 20:00: next is the first fetch at 06:00.
+  CHECK_EQ(minutes_to_next_wake(at(2, 0, 0), 240), hm(6, 0));
+  // Saturday 06:00 after a fetch: the clock from 07:00.
+  CHECK_EQ(minutes_to_next_wake(at(kSat, 6, 0), 0), 60);
 }

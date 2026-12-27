@@ -8,12 +8,21 @@ constexpr int hm(int hour, int minute) { return hour * 60 + minute; }
 
 struct Period { int start, end; };  // minutes of the day, end exclusive
 
-// The one place to change the day: when people are around to read the clock.
-constexpr Period kWeekdayClock[] = {{hm(6, 30), hm(9, 0)}, {hm(14, 0), hm(20, 0)}};
+// The one place to change the day. Every minute while the children get ready for school; on the five-minute marks
+// the rest of the time people are around to read it.
+constexpr Period kEveryMinute = {hm(7, 45), hm(9, 15)};
+constexpr Period kWeekdayClock[] = {{hm(6, 30), hm(9, 15)}, {hm(14, 0), hm(20, 0)}};
 constexpr Period kWeekendClock[] = {{hm(7, 0), hm(20, 0)}};
 constexpr Period kWeather = {hm(6, 0), hm(21, 0)};
 
 bool in(const Period &p, int minute) { return minute >= p.start && minute < p.end; }
+
+template <int N>
+bool in_any(const Period (&periods)[N], int minute) {
+  for (const Period &p : periods)
+    if (in(p, minute)) return true;
+  return false;
+}
 
 }  // namespace
 
@@ -23,28 +32,28 @@ Moment add_minutes(Moment m, int minutes) {
   return {((m.weekday + days) % 7 + 7) % 7, total - days * 1440};
 }
 
-bool clock_shown(Moment m) {
-  if (m.weekday == 0 || m.weekday == 6) {
-    for (const Period &p : kWeekendClock)
-      if (in(p, m.minute_of_day)) return true;
-    return false;
-  }
-  for (const Period &p : kWeekdayClock)
-    if (in(p, m.minute_of_day)) return true;
-  return false;
+int clock_interval(Moment m) {
+  if (in(kEveryMinute, m.minute_of_day)) return 1;
+  const bool weekend = m.weekday == 0 || m.weekday == 6;
+  const bool shown = weekend ? in_any(kWeekendClock, m.minute_of_day) : in_any(kWeekdayClock, m.minute_of_day);
+  return shown ? 5 : 0;
 }
 
 bool weather_hours(Moment m) { return in(kWeather, m.minute_of_day); }
 
 bool weather_due(Moment now, int minutes_since_weather) {
-  return weather_hours(now) && (minutes_since_weather < 0 || minutes_since_weather >= kWeatherIntervalMin);
+  if (!weather_hours(now)) return false;
+  if (minutes_since_weather < 0 || minutes_since_weather >= 90) return true;
+  return now.minute_of_day % 60 == 0 && minutes_since_weather >= 30;
 }
 
 int minutes_to_next_wake(Moment now, int minutes_since_weather) {
   for (int k = 1; k < 1440; k++) {
     const Moment t = add_minutes(now, k);
-    if (clock_shown(t) || clock_shown(add_minutes(now, k - 1)) || t.minute_of_day == 0 ||
-        weather_due(t, minutes_since_weather < 0 ? -1 : minutes_since_weather + k))
+    const int interval = clock_interval(t);
+    const bool was_shown = clock_shown(add_minutes(now, k - 1));
+    if ((interval > 0 && (t.minute_of_day % interval == 0 || !was_shown)) || (interval == 0 && was_shown) ||
+        t.minute_of_day == 0 || weather_due(t, minutes_since_weather < 0 ? -1 : minutes_since_weather + k))
       return k;
   }
   return 1440;

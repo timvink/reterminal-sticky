@@ -13,21 +13,21 @@ struct Moment {
 // Adds minutes, rolling over into the next days.
 Moment add_minutes(Moment m, int minutes);
 
-// Whether the screen shows the clock at this minute. Outside these periods it shows the date instead, because a clock
-// that isn't updated every minute would show a wrong time.
-bool clock_shown(Moment m);
+// How often the clock on the screen changes at this minute: every minute (1), on the five-minute marks (5), or not at
+// all (0): then the date takes its place.
+int clock_interval(Moment m);
+inline bool clock_shown(Moment m) { return clock_interval(m) > 0; }
 
 // Whether the weather is fetched at this time of day (it is not at night).
 bool weather_hours(Moment m);
 
-constexpr int kWeatherIntervalMin = 30;
+// Whether the weather should be fetched now: on the hour in weather hours, unless the last fetch is under 30 minutes
+// old (a boot just before the hour), or whenever it is 90 minutes old (a boot that put fetches off the hour).
+// minutes_since_weather < 0 means never fetched.
+bool weather_due(Moment now, int minutes_since_weather);
 
 // Minutes from `now` (the start of the current minute) to the next minute at which the screen must change, 1 ... 1440:
-// a clock minute (also the one that hides the clock), midnight (the date), or the first minute in weather hours at
-// which the last fetch is at least kWeatherIntervalMin old. minutes_since_weather < 0 means never fetched.
+// a clock update (also the one that hides the clock), midnight (the date), or a weather fetch.
 int minutes_to_next_wake(Moment now, int minutes_since_weather);
-
-// Whether the weather should be fetched now.
-bool weather_due(Moment now, int minutes_since_weather);
 
 }  // namespace sticky

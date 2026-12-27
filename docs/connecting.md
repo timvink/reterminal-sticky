@@ -28,7 +28,7 @@ This works on this device. Long reads at 921600 baud hit serial errors, so `make
 
 ## Wi-Fi
 
-The firmware joins `Meterkast` or `VinkMesh` (passwords in the vault, see [secrets.md](secrets.md)) only for as long as it needs: a weather fetch every 30 minutes by day, and a drawing. It remembers the last network's channel and access point, so a reconnect takes about a second. There is no access point, web page or over-the-air update: flash over USB.
+The firmware joins `Meterkast` or `VinkMesh` (passwords in the vault, see [secrets.md](secrets.md)) only for as long as it needs: a weather fetch every hour by day, and a drawing. It remembers the last network's channel and access point, so a reconnect takes about a second. There is no access point, web page or over-the-air update: flash over USB.
 
 ## Power
 
