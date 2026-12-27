@@ -2,6 +2,18 @@
 
 Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/sticky/docs/en/device-guide/hardware-overview), a 3.97" magnetic e-paper note taker. It hangs by the front door and shows two boys what to wear outside, and draws pictures on request. [docs/spec.md](docs/spec.md) is the contract.
 
+## Screens
+
+| Weer: a summer day | Weer: rain |
+|:-:|:-:|
+| ![A bear in a t-shirt, 24°, sunny; t-shirt, shorts, sandals](docs/mockups/weer-zomer-4grey.png) | ![A dinosaur in a raincoat, 9°, rain; raincoat, boots](docs/mockups/weer-regen-4grey.png) |
+| **Weer: snow** | **Weer: a mild day** |
+| ![A bear in a snowsuit, -3°, snow; winter coat, hat, mittens, snow boots](docs/mockups/weer-sneeuw-4grey.png) | ![A bunny in a light jacket, 14°, sun; light jacket, shoes](docs/mockups/weer-dunne-jas-4grey.png) |
+| **Menu** | **Tekenen** |
+| ![The menu: Weer and Tekenen](docs/mockups/menu-4grey.png) | ![A microphone: hold the button and say what to draw](docs/mockups/tekenen-leeg-4grey.png) |
+
+Rendered from the real assets by `uv run tools/generate_art.py mockups`; more in [docs/mockups/](docs/mockups/).
+
 ## Hardware
 
 | Part | Spec |
