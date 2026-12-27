@@ -57,8 +57,7 @@ esp_err_t init() {
   }
   uint16_t w = 0, h = 0;
   s_gt911.readResolution(w, h);
-  ESP_LOGI(kTag, "GT911 at 0x%02x, %ux%u, INT active %s", s_gt911.address(), w, h,
-           int_active_level() ? "high" : "low");
+  ESP_LOGI(kTag, "GT911 at 0x%02x, %ux%u", s_gt911.address(), w, h);
   s_down = false;
   return ESP_OK;
 }
@@ -84,28 +83,5 @@ bool poll_tap(int &x, int &y) {
   }
   return false;
 }
-
-int int_active_level() {
-  uint8_t module_switch1 = 0;
-  if (!s_gt911.readRegisters(0x804D, &module_switch1, 1)) return 0;
-  // Bits 0-1: 0 rising edge, 1 falling edge, 2 low level, 3 high level.
-  const uint8_t trigger = module_switch1 & 0x03;
-  return trigger == 0 || trigger == 3 ? 1 : 0;
-}
-
-bool wait_idle() {
-  const int idle = 1 - int_active_level();
-  int stable_ms = 0;
-  for (int t = 0; t < 2000 && stable_ms < 100; t += 10) {
-    GTPoint p;
-    s_gt911.read_points(&p, 1);  // reads and clears the status, which releases INT
-    stable_ms = gpio_get_level(pin::kTouchInt) == idle ? stable_ms + 10 : 0;
-    vTaskDelay(pdMS_TO_TICKS(10));
-  }
-  ESP_LOGI(kTag, "INT %s", stable_ms >= 100 ? "idle" : "still active");
-  return stable_ms >= 100;
-}
-
-bool enter_gesture_mode() { return s_gt911.enterGestureMode(); }
 
 }  // namespace touch

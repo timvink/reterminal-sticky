@@ -71,11 +71,9 @@ bool room_temperature(float &celsius) {
 }
 
 bool battery(Battery &out) {
-  uint16_t v, i, avg, soc, rem, full, raw, status;
-  if (!gauge_word(0x08, v) || !gauge_word(0x0C, i) || !gauge_word(0x14, avg) || !gauge_word(0x2C, soc) ||
-      !gauge_word(0x10, rem) || !gauge_word(0x12, full) || !gauge_word(0x22, raw) || !gauge_word(0x0A, status))
-    return false;
-  out = {v, int16_t(i) / 10.0f, int16_t(avg) / 10.0f, soc, rem / 10.0f, full / 10.0f, int16_t(raw), status};
+  uint16_t v, i, soc, rem;
+  if (!gauge_word(0x08, v) || !gauge_word(0x0C, i) || !gauge_word(0x2C, soc) || !gauge_word(0x10, rem)) return false;
+  out = {v, int16_t(i) / 10.0f, soc, rem / 10.0f};
   return true;
 }
 

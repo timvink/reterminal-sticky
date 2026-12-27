@@ -45,11 +45,8 @@ i2c_master_bus_handle_t sensor_bus();
 bool usb_powered();
 bool woke_from_deep_sleep();
 
-// Holds the power latch and peripheral rails through deep sleep (touch rail as given) and enters it.
-// Wakes on any button, on the timer if sleep_us > 0, and on touch if touch_wake (GT911 INT at touch_level).
-[[noreturn]] void deep_sleep(uint64_t sleep_us, bool keep_touch_powered, bool touch_wake, int touch_level);
-
-// Releases the power latch: the board switches off unless USB power is present.
-void power_off();
+// Holds the power latch through deep sleep, with every peripheral rail off, and enters it.
+// Wakes on any button, and on the timer if sleep_us > 0.
+[[noreturn]] void deep_sleep(uint64_t sleep_us);
 
 }  // namespace board

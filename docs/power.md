@@ -6,7 +6,7 @@ The Sticky runs on a 750 mAh battery and should last two weeks per charge: about
 
 The BQ27220 fuel gauge measures the battery current itself. Its stock profile assumes a 10 mΩ sense resistor, but the board has 100 mΩ (R46; Seeed's `demo_battery.cpp` says the same), so its mA and mAh registers read ten times too high. Divided by ten they give 0.1 mA resolution. On USB the charger feeds the system and charges the battery, so only runs on battery say anything about consumption, and there are no logs then: the CH343P runs from USB power.
 
-So a temporary spike firmware ran its tests on battery, a few minutes per configuration, kept the gauge's readings in NVS and printed them once USB was back. Each configuration is judged by the change of the coulomb counter (0.1 mAh steps, so 2.4 mA resolution over 2.5 minutes) and the gauge's current right after the wake (it reads 0.0 below about 0.5 mA). The app firmware writes the battery's charge to NVS once an hour; `make logs` after a day on battery prints the average current per hour, which is the real-world check of the budget below.
+So a spike firmware (`firmware/main/spike.cpp` in commit 8f54589, removed since) ran its tests on battery, a few minutes per configuration, kept the gauge's readings in NVS and printed them once USB was back. Each configuration is judged by the change of the coulomb counter (0.1 mAh steps, so 2.4 mA resolution over 2.5 minutes) and the gauge's current right after the wake (it reads 0.0 below about 0.5 mA). The app firmware writes the battery's charge to NVS once an hour; `make logs` after a day on battery prints the average current per hour, which is the real-world check of the budget below.
 
 ## Measured
 
@@ -38,7 +38,7 @@ Found in the schematic and not used: the PCF8563's interrupt (RTC_INTn) drives t
 - **Clock schedule** ([schedule.cpp](../firmware/components/logic/schedule.cpp)): the clock shows and changes every minute on weekdays 06:30–09:00 and 14:00–20:00, and at weekends 07:00–20:00. Outside those hours the date takes its place, because a clock that isn't updated every minute would show a wrong time. Pressing a button shows the clock while the Sticky is awake.
 - **Weather** every 30 minutes from 06:00 to 21:00 (Wi-Fi on for a few seconds, also setting the clock from SNTP), each followed by a grey full refresh, which also clears the ghosting of the minute updates.
 - **Wake sources**: the timer, and any button. A button opens the menu; touch works while awake (60 s in the menu, 5 minutes in Tekenen, 20 s on Weer after the last input).
-- **Touch in sleep**: off. Touch-to-wake works, but the GT911 in normal mode adds 3–5 mA, 75–120 mAh a day, more than the whole budget. Gesture mode is cheaper but asserts INT on entry, so it can't wake the chip. `kTouchWakes` in [main.cpp](../firmware/main/main.cpp) would turn it on.
+- **Touch in sleep**: off. Touch-to-wake works, but the GT911 in normal mode adds 3–5 mA, 75–120 mAh a day, more than the whole budget. Gesture mode is cheaper but asserts INT on entry, so it can't wake the chip. Waking on touch needs INT idle when sleep starts (clear the GT911's status first), or the chip wakes at once; that code is in the spike.
 - **On USB** it stays awake, shows the clock all the time and responds at once.
 
 ## Budget

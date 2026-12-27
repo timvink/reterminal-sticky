@@ -11,12 +11,8 @@
 
 namespace display {
 
-enum class Controller : uint8_t { Unknown, Ssd1677, Ssd2677 };
-
 // Sets up the panel's pins, unpowered. Finds the controller on a cold boot; after deep sleep it is remembered.
 esp_err_t init();
-Controller controller();
-const char *controller_name();
 
 // Waveform temperature in degrees C (the SSD2677 chooses its waveform by it). Default 20.
 void set_temperature(float celsius);

@@ -42,7 +42,6 @@ constexpr int kMenuTimeoutS = 60;
 constexpr int kTekenenTimeoutS = 300;
 constexpr int kAwakeAfterInputS = 20;  // on battery, Weer stays awake this long after the last input
 constexpr int kMaxPartials = 30;        // then a full refresh, against ghosting
-constexpr bool kTouchWakes = false;     // touch rail off in deep sleep: docs/power.md
 constexpr int kPollMs = 20;
 constexpr int kDebounceMs = 30;
 constexpr int kWeatherMaxAgeS = 6 * 3600;  // older weather isn't shown: the clothes could be wrong
@@ -352,9 +351,9 @@ void print_battery_history() {
   gettimeofday(&tv, nullptr);
   // A second past the minute: the RC clock that times deep sleep may run a little fast.
   const int64_t us = (int64_t(wake) - tv.tv_sec) * kSecond - tv.tv_usec + kSecond;
-  if (!kTouchWakes) touch::power_off();
+  touch::power_off();
   ESP_LOGI(kTag, "Awake %lld ms", esp_timer_get_time() / 1000);
-  board::deep_sleep(uint64_t(std::max<int64_t>(us, kSecond)), kTouchWakes, kTouchWakes, 0);
+  board::deep_sleep(uint64_t(std::max<int64_t>(us, kSecond)));
 }
 
 // --- The app ---------------------------------------------------------------------------------------------------

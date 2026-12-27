@@ -6,17 +6,11 @@ foreach(f assets.bin assets.cpp secrets.h config.h)
     endif()
 endforeach()
 
-# STICKY_SPIKE=1 builds the hardware spike console (spike.cpp) instead of the apps.
-set(common "board.cpp" "display.cpp" "sensors.cpp" "touch.cpp" "assets_lookup.cpp" "${gen}/assets.cpp")
-if(STICKY_SPIKE)
-    set(app "spike.cpp")
-else()
-    set(app "main.cpp" "mic.cpp" "net.cpp" "store.cpp" "ui.cpp")
-endif()
 idf_component_register(
-    SRCS ${common} ${app}
+    SRCS "main.cpp" "board.cpp" "display.cpp" "sensors.cpp" "touch.cpp" "mic.cpp" "net.cpp" "store.cpp" "ui.cpp"
+         "assets_lookup.cpp" "${gen}/assets.cpp"
     INCLUDE_DIRS "." "${gen}"
-    REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_spi esp_driver_uart esp_driver_i2s esp_pm esp_timer nvs_flash
+    REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_spi esp_driver_i2s esp_pm esp_timer nvs_flash
              esp_wifi esp_netif esp_http_client esp-tls mbedtls esp_partition gt911 pcf8563 logic
 )
 target_add_binary_data(${COMPONENT_TARGET} "${gen}/assets.bin" BINARY)

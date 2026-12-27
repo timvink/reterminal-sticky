@@ -3,7 +3,6 @@
 
 #include "driver/rtc_io.h"
 #include "esp_log.h"
-#include "esp_rom_sys.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
@@ -99,7 +98,7 @@ bool usb_powered() { return gpio_get_level(pin::kUsbPower) != 0; }
 #endif
 bool woke_from_deep_sleep() { return s_woke; }
 
-void deep_sleep(uint64_t sleep_us, bool keep_touch_powered, bool touch_wake, int touch_level) {
+void deep_sleep(uint64_t sleep_us) {
   // A button still held would wake the chip at once.
   for (int i = 0; i < 300 && any_button_down(); ++i) vTaskDelay(pdMS_TO_TICKS(10));
 
@@ -110,8 +109,9 @@ void deep_sleep(uint64_t sleep_us, bool keep_touch_powered, bool touch_wake, int
   hold(pin::kEpdPower, 0);
   hold(pin::kEpdReset, 0);
   hold(pin::kEpdCs, 0);
-  hold(pin::kTouchPower, keep_touch_powered ? 1 : 0);
-  hold(pin::kTouchReset, keep_touch_powered ? 1 : 0);
+  // Touch could wake the chip, but the GT911 scanning costs 3-5 mA (docs/power.md).
+  hold(pin::kTouchPower, 0);
+  hold(pin::kTouchReset, 0);
   hold(pin::kMicPower, 0);
   hold(pin::kSdPower, 0);
   hold(pin::kSdCs, 0);
@@ -126,35 +126,10 @@ void deep_sleep(uint64_t sleep_us, bool keep_touch_powered, bool touch_wake, int
     rtc_gpio_pulldown_dis(b);
     low_mask |= 1ULL << b;
   }
-  if (touch_wake && keep_touch_powered) {
-    // GT911 INT has a 10K pull-up to the touch rail. ext1 has one level for all its pins, so a high-active INT
-    // goes on ext0.
-    if (touch_level == 0) {
-      low_mask |= 1ULL << pin::kTouchInt;
-    } else {
-      ESP_ERROR_CHECK(esp_sleep_enable_ext0_wakeup(pin::kTouchInt, 1));
-    }
-  }
   if (low_mask != 0) ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(low_mask, ESP_EXT1_WAKEUP_ANY_LOW));
   if (sleep_us > 0) esp_sleep_enable_timer_wakeup(sleep_us);
-  ESP_LOGI(kTag, "Deep sleep for %llu s (touch %s)", sleep_us / 1000000ULL,
-           keep_touch_powered ? (touch_wake ? "wakes" : "powered") : "off");
+  ESP_LOGI(kTag, "Deep sleep for %llu s", sleep_us / 1000000ULL);
   esp_deep_sleep_start();
-}
-
-void power_off() {
-  ESP_LOGI(kTag, "Power off");
-  for (gpio_num_t p : {pin::kPowerHold, pin::kPowerLock}) gpio_hold_dis(p);
-  gpio_set_level(pin::kPowerHold, 0);
-  gpio_set_level(pin::kPowerLock, 0);
-  esp_rom_delay_us(10);
-  gpio_set_level(pin::kPowerLock, 1);
-  esp_rom_delay_us(10);
-  gpio_set_level(pin::kPowerLock, 0);
-  vTaskDelay(pdMS_TO_TICKS(250));
-  // Still running: USB power keeps the rail on. Re-latch so unplugging doesn't cut it.
-  gpio_set_level(pin::kPowerHold, 1);
-  gpio_set_level(pin::kPowerLock, 1);
 }
 
 }  // namespace board

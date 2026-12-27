@@ -26,6 +26,7 @@ constexpr int kW = 800, kH = 480;
 constexpr int kMonoRow = kW / 8, kGrayRow = kW / 4;
 constexpr size_t kChunk = 4000;
 
+enum class Controller : uint8_t { Unknown, Ssd1677, Ssd2677 };
 RTC_DATA_ATTR Controller s_controller = Controller::Unknown;
 spi_device_handle_t s_spi = nullptr;
 bool s_powered = false;
@@ -287,7 +288,8 @@ esp_err_t detect() {
   ESP_RETURN_ON_ERROR(command(0x70), kTag, "probe");
   ESP_RETURN_ON_ERROR(read_byte(id), kTag, "probe");
   s_controller = id == 0x07 ? Controller::Ssd2677 : Controller::Ssd1677;
-  ESP_LOGI(kTag, "Panel controller: %s (id 0x%02x, busy %d after reset)", controller_name(), id, busy);
+  ESP_LOGI(kTag, "Panel controller: %s (id 0x%02x, busy %d after reset)", id == 0x07 ? "SSD2677" : "SSD1677", id,
+           busy);
   return ESP_OK;
 }
 
@@ -322,14 +324,15 @@ esp_err_t power(bool on) {
       s_spi = nullptr;
     }
     gpio_config_t low = {};
-    low.pin_bit_mask = (1ULL << pin::kEpdCs) | (1ULL << pin::kEpdClk) | (1ULL << pin::kEpdMosi) |
-                       (1ULL << pin::kEpdMiso) | (1ULL << pin::kEpdDc) | (1ULL << pin::kEpdReset);
+    low.pin_bit_mask = (1ULL << pin::kEpdPower) | (1ULL << pin::kEpdCs) | (1ULL << pin::kEpdClk) |
+                       (1ULL << pin::kEpdMosi) | (1ULL << pin::kEpdMiso) | (1ULL << pin::kEpdDc) |
+                       (1ULL << pin::kEpdReset);
     low.mode = GPIO_MODE_OUTPUT;
     gpio_config(&low);
-    for (gpio_num_t p : {pin::kEpdCs, pin::kEpdClk, pin::kEpdMosi, pin::kEpdMiso, pin::kEpdDc, pin::kEpdReset}) {
+    for (gpio_num_t p : {pin::kEpdPower, pin::kEpdCs, pin::kEpdClk, pin::kEpdMosi, pin::kEpdMiso, pin::kEpdDc,
+                         pin::kEpdReset}) {
       gpio_set_level(p, 0);
     }
-    gpio_set_level(pin::kEpdPower, 0);
   }
   s_powered = on;
   return ESP_OK;
@@ -357,17 +360,6 @@ esp_err_t init() {
   if (s_dma == nullptr) return ESP_ERR_NO_MEM;
   if (s_controller == Controller::Unknown) return powered(detect);
   return ESP_OK;
-}
-
-Controller controller() { return s_controller; }
-
-const char *controller_name() {
-  switch (s_controller) {
-    case Controller::Ssd1677: return "SSD1677";
-    case Controller::Ssd2677: return "SSD2677";
-    case Controller::Unknown: break;
-  }
-  return "unknown";
 }
 
 void set_temperature(float celsius) { s_temperature = int(celsius + (celsius < 0 ? -0.5f : 0.5f)); }

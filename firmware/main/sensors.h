@@ -17,13 +17,9 @@ bool room_temperature(float &celsius);
 // registers read 10x too high, so these are its raw values divided by 10, which gives 0.1 mA resolution.
 struct Battery {
   int millivolts;
-  float current_ma;          // signed: negative while discharging
-  float average_current_ma;  // the gauge's own filtered average
-  int state_of_charge;       // percent
+  float current_ma;     // signed: negative while discharging
+  int state_of_charge;  // percent
   float remaining_mah;
-  float full_mah;
-  int raw_coulomb_count;     // register 0x22, for the power measurements
-  uint16_t status;           // BatteryStatus flags
 };
 bool battery(Battery &out);
 
