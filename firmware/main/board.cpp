@@ -48,7 +48,7 @@ esp_err_t init() {
   s_woke = esp_reset_reason() == ESP_RST_DEEPSLEEP;
   if (s_woke) {
     // These were held high through deep sleep: drive them high before releasing the hold, so they never drop.
-    for (gpio_num_t p : {pin::kPowerHold, pin::kPowerLock, pin::kEpdPower, pin::kEpdReset}) {
+    for (gpio_num_t p : {pin::kPowerHold, pin::kPowerLock}) {
       gpio_set_direction(p, GPIO_MODE_OUTPUT);
       gpio_set_level(p, 1);
     }
@@ -106,10 +106,10 @@ void deep_sleep(uint64_t sleep_us, bool keep_touch_powered, bool touch_wake, int
   hold(pin::kPowerHold, 1);
   hold(pin::kPowerLock, 1);
   hold(pin::kChargeEnable, 0);
-  // The panel's controller is in its own deep sleep; keep its rail and lines steady (Seeed's dashboard does too).
-  hold(pin::kEpdPower, 1);
-  hold(pin::kEpdReset, 1);
-  hold(pin::kEpdCs, 1);
+  // The panel's rail draws about 21 mA even with its controller asleep: off, and no line high into it.
+  hold(pin::kEpdPower, 0);
+  hold(pin::kEpdReset, 0);
+  hold(pin::kEpdCs, 0);
   hold(pin::kTouchPower, keep_touch_powered ? 1 : 0);
   hold(pin::kTouchReset, keep_touch_powered ? 1 : 0);
   hold(pin::kMicPower, 0);

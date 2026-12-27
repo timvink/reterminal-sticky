@@ -28,6 +28,7 @@ constexpr size_t kChunk = 4000;
 
 RTC_DATA_ATTR Controller s_controller = Controller::Unknown;
 spi_device_handle_t s_spi = nullptr;
+bool s_powered = false;
 uint8_t *s_dma = nullptr;  // internal, DMA-capable staging buffer
 int s_temperature = 20;
 
@@ -290,42 +291,71 @@ esp_err_t detect() {
   return ESP_OK;
 }
 
+// The panel's rail draws about 21 mA even while the controller is in deep sleep (docs/power.md), so it is on only
+// for a refresh. While it is off every line to the panel is low, so none feeds the controller through its protection
+// diodes; that is why the SPI bus is set up and freed with the rail.
+esp_err_t power(bool on) {
+  if (on == s_powered) return ESP_OK;
+  if (on) {
+    gpio_set_level(pin::kEpdPower, 1);
+    vTaskDelay(pdMS_TO_TICKS(100));  // as Seeed's drivers
+    spi_bus_config_t bus = {};
+    bus.mosi_io_num = pin::kEpdMosi;
+    bus.miso_io_num = pin::kEpdMiso;
+    bus.sclk_io_num = pin::kEpdClk;
+    // Unused data pins must be -1: 0 would take GPIO0, the sensor bus clock.
+    bus.quadwp_io_num = bus.quadhd_io_num = -1;
+    bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
+    bus.max_transfer_sz = kChunk;
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO), kTag, "spi bus");
+    spi_device_interface_config_t dev = {};
+    dev.clock_speed_hz = 10 * 1000 * 1000;
+    dev.spics_io_num = pin::kEpdCs;
+    // The controllers answer reads on the data line (3-wire), as Seeed's driver reads them.
+    dev.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_3WIRE;
+    dev.queue_size = 1;
+    ESP_RETURN_ON_ERROR(spi_bus_add_device(SPI2_HOST, &dev, &s_spi), kTag, "spi device");
+  } else {
+    if (s_spi != nullptr) {
+      spi_bus_remove_device(s_spi);
+      spi_bus_free(SPI2_HOST);
+      s_spi = nullptr;
+    }
+    gpio_config_t low = {};
+    low.pin_bit_mask = (1ULL << pin::kEpdCs) | (1ULL << pin::kEpdClk) | (1ULL << pin::kEpdMosi) |
+                       (1ULL << pin::kEpdMiso) | (1ULL << pin::kEpdDc) | (1ULL << pin::kEpdReset);
+    low.mode = GPIO_MODE_OUTPUT;
+    gpio_config(&low);
+    for (gpio_num_t p : {pin::kEpdCs, pin::kEpdClk, pin::kEpdMosi, pin::kEpdMiso, pin::kEpdDc, pin::kEpdReset}) {
+      gpio_set_level(p, 0);
+    }
+    gpio_set_level(pin::kEpdPower, 0);
+  }
+  s_powered = on;
+  return ESP_OK;
+}
+
+// Powers the panel for one refresh and switches it off again.
+template <typename F>
+esp_err_t powered(F refresh) {
+  ESP_RETURN_ON_ERROR(power(true), kTag, "power");
+  const esp_err_t err = refresh();
+  power(false);
+  return err;
+}
+
 }  // namespace
 
 esp_err_t init() {
-  gpio_config_t out = {};
-  out.pin_bit_mask = (1ULL << pin::kEpdPower) | (1ULL << pin::kEpdDc) | (1ULL << pin::kEpdReset);
-  out.mode = GPIO_MODE_OUTPUT;
-  gpio_set_level(pin::kEpdReset, 1);
-  gpio_set_level(pin::kEpdPower, 1);
-  ESP_RETURN_ON_ERROR(gpio_config(&out), kTag, "gpio");
-  // The rail stays on through deep sleep (board::deep_sleep); after a cold boot let it settle.
-  if (!board::woke_from_deep_sleep()) vTaskDelay(pdMS_TO_TICKS(100));
-
+  s_powered = true;  // so power(false) sets every line low, whatever state the boot left it in
+  ESP_RETURN_ON_ERROR(power(false), kTag, "power");
   gpio_config_t in = {};
   in.pin_bit_mask = 1ULL << pin::kEpdBusy;
   in.mode = GPIO_MODE_INPUT;
   ESP_RETURN_ON_ERROR(gpio_config(&in), kTag, "busy");
-
-  spi_bus_config_t bus = {};
-  bus.mosi_io_num = pin::kEpdMosi;
-  bus.miso_io_num = pin::kEpdMiso;
-  bus.sclk_io_num = pin::kEpdClk;
-  // Unused data pins must be -1: 0 would take GPIO0, the sensor bus clock.
-  bus.quadwp_io_num = bus.quadhd_io_num = -1;
-  bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
-  bus.max_transfer_sz = kChunk;
-  ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO), kTag, "spi bus");
-  spi_device_interface_config_t dev = {};
-  dev.clock_speed_hz = 10 * 1000 * 1000;
-  dev.spics_io_num = pin::kEpdCs;
-  // The controllers answer reads on the data line (3-wire), as Seeed's driver reads them.
-  dev.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_3WIRE;
-  dev.queue_size = 1;
-  ESP_RETURN_ON_ERROR(spi_bus_add_device(SPI2_HOST, &dev, &s_spi), kTag, "spi device");
   s_dma = static_cast<uint8_t *>(heap_caps_malloc(kChunk, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
   if (s_dma == nullptr) return ESP_ERR_NO_MEM;
-  if (s_controller == Controller::Unknown) return detect();
+  if (s_controller == Controller::Unknown) return powered(detect);
   return ESP_OK;
 }
 
@@ -344,15 +374,16 @@ void set_temperature(float celsius) { s_temperature = int(celsius + (celsius < 0
 
 esp_err_t show_gray4(const uint8_t *frame) {
   const int64_t start = esp_timer_get_time();
-  const esp_err_t err = s_controller == Controller::Ssd2677 ? ssd2677_gray4(frame) : ssd1677_gray4(frame);
+  const esp_err_t err =
+      powered([&] { return s_controller == Controller::Ssd2677 ? ssd2677_gray4(frame) : ssd1677_gray4(frame); });
   ESP_LOGI(kTag, "Grey refresh: %s, %lld ms", esp_err_to_name(err), (esp_timer_get_time() - start) / 1000);
   return err;
 }
 
 esp_err_t show_mono(const uint8_t *mono, const uint8_t *previous) {
   const int64_t start = esp_timer_get_time();
-  const esp_err_t err =
-      s_controller == Controller::Ssd2677 ? ssd2677_mono(mono, previous) : ssd1677_mono(mono, previous);
+  const esp_err_t err = powered(
+      [&] { return s_controller == Controller::Ssd2677 ? ssd2677_mono(mono, previous) : ssd1677_mono(mono, previous); });
   ESP_LOGI(kTag, "%s refresh: %s, %lld ms", previous ? "Partial" : "Black-and-white", esp_err_to_name(err),
            (esp_timer_get_time() - start) / 1000);
   return err;

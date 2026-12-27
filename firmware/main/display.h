@@ -1,8 +1,8 @@
 // The 3.97" 800x480 e-paper: SSD1677 (v1 boards) or SSD2677 (v2), found at the first boot.
 //
-// Every refresh is self-contained: the controller is reset, gets the whole frame, refreshes and goes to deep sleep.
-// Nothing has to survive in controller RAM, so a partial refresh works after the ESP32 slept, as long as the caller
-// passes the frame the panel shows (re-rendered from saved state).
+// Every refresh is self-contained: the panel is powered, the controller reset, gets the whole frame, refreshes, goes
+// to deep sleep and the panel's power goes off. Nothing has to survive in the controller, so a partial refresh works
+// after the ESP32 slept, as long as the caller passes the frame the panel shows (re-rendered from saved state).
 #pragma once
 
 #include <cstdint>
@@ -13,7 +13,7 @@ namespace display {
 
 enum class Controller : uint8_t { Unknown, Ssd1677, Ssd2677 };
 
-// Powers the panel and sets up SPI. Finds the controller on a cold boot; after deep sleep it is remembered.
+// Sets up the panel's pins, unpowered. Finds the controller on a cold boot; after deep sleep it is remembered.
 esp_err_t init();
 Controller controller();
 const char *controller_name();

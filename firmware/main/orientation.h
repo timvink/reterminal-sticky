@@ -1,6 +1,6 @@
 // How the 800x480 canvas maps onto the panel's native rows (display.cpp) and the touch panel onto the canvas
 // (touch.cpp). Seeed's examples show the image rotated 180 degrees from ESPHome's seeed-reterminal-sticky model;
-// this is ESPHome's, which the ESPHome firmware showed upright on this device.
+// this is ESPHome's, which is upright with the grey AI button on top.
 #pragma once
 
 namespace orientation {

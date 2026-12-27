@@ -118,11 +118,15 @@ struct Record {
   float sum, min, max;  // of the sampled current
 };
 
-enum Phase : uint8_t { kDeepOff, kDeepTouch, kDeepGesture, kDone };
-const char *const kPhaseNames[] = {"deep sleep, touch off", "deep sleep, touch on", "deep sleep, touch gesture mode"};
-constexpr int kPhaseSeconds = 300;
+// Each phase isolates one suspect for the deep-sleep floor; judged by the coulomb counter's change.
+enum Phase : uint8_t { kPanelAwake, kApp, kTimerOnly, kAwakeIdle, kRailOff, kLatchOnly, kDone };
+const char *const kPhaseNames[] = {
+    "deep sleep, panel left awake after reset", "deep sleep as the app (panel asleep)", "deep sleep, timer wake only",
+    "awake, idle", "deep sleep, panel rail off", "deep sleep, latch pins only, timer only"};
+constexpr int kPhaseSeconds = 150;
 RTC_DATA_ATTR Phase s_phase = kDone;
 RTC_DATA_ATTR Sample s_phase_start;
+Sample s_wake_sample;  // taken first thing after a wake, so the gauge's current is the sleep's
 
 int64_t now_ms() {
   timeval tv;
@@ -149,55 +153,80 @@ void save(Phase p, const Record &r) {
 void print_results() {
   nvs_handle_t h;
   if (nvs_open("ptest", NVS_READONLY, &h) != ESP_OK) return;
-  for (int p = kDeepOff; p < kDone; ++p) {
+  for (int p = kPanelAwake; p < kDone; ++p) {
     char key[8];
     snprintf(key, sizeof key, "p%d", p);
     Record r;
     size_t len = sizeof r;
     if (nvs_get_blob(h, key, &r, &len) != ESP_OK) continue;
-    printf("RESULT \"%s\": %.1f min, %d->%d mV, soc %d->%d %%, remaining %.1f->%.1f mAh, raw cc %d->%d, "
-           "current at end %.1f mA, average at end %.1f mA, %" PRId32 " samples mean %.2f min %.1f max %.1f mA\n",
-           kPhaseNames[p], (r.b.t_ms - r.a.t_ms) / 60000.0, r.a.b.millivolts, r.b.b.millivolts,
-           r.a.b.state_of_charge, r.b.b.state_of_charge, r.a.b.remaining_mah, r.b.b.remaining_mah,
-           r.a.b.raw_coulomb_count, r.b.b.raw_coulomb_count, r.b.b.current_ma, r.b.b.average_current_ma,
-           r.samples, r.samples ? r.sum / r.samples : 0.0f, r.min, r.max);
+    const double minutes = (r.b.t_ms - r.a.t_ms) / 60000.0;
+    const int counts = r.b.b.raw_coulomb_count - r.a.b.raw_coulomb_count;  // 0.1 mAh each
+    printf("RESULT \"%s\": %.2f min, %d->%d mV, remaining %.1f->%.1f mAh, raw cc %d->%d (%.1f mA), "
+           "current at wake %.1f mA, average %.1f mA\n",
+           kPhaseNames[p], minutes, r.a.b.millivolts, r.b.b.millivolts, r.a.b.remaining_mah, r.b.b.remaining_mah,
+           r.a.b.raw_coulomb_count, r.b.b.raw_coulomb_count, minutes > 0 ? counts * 0.1 * 60 / minutes : 0.0,
+           r.b.b.current_ma, r.b.b.average_current_ma);
   }
   nvs_close(h);
 }
 
-void prepare_touch(Phase p) {
-  if (p == kDeepTouch || p == kDeepGesture) {
-    touch::init();
-    if (p == kDeepGesture) ESP_LOGI(kTag, "gesture mode: %d", touch::enter_gesture_mode());
-  } else {
-    touch::power_off();
-  }
+void hold(gpio_num_t pin, int level) {
+  gpio_hold_dis(pin);
+  gpio_set_level(pin, level);
+  gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+  gpio_set_level(pin, level);
+  gpio_hold_en(pin);
 }
 
 [[noreturn]] void deep_phase(Phase p) {
-  prepare_touch(p);
+  touch::power_off();
+  if (p == kApp) show(s_shown, true);  // a refresh ends with the controller's deep sleep command
   s_phase = p;
   s_phase_start = sample();
-  board::deep_sleep(kPhaseSeconds * 1000000ULL, p != kDeepOff, false, 0);
+  const uint64_t us = kPhaseSeconds * 1000000ULL;
+  if (p == kPanelAwake || p == kApp) board::deep_sleep(us, false, false, 0);
+  // The rest wake on the timer only and hold the pins themselves.
+  hold(pin::kPowerHold, 1);
+  hold(pin::kPowerLock, 1);
+  if (p != kLatchOnly) {
+    hold(pin::kChargeEnable, 0);
+    for (gpio_num_t pin : {pin::kEpdPower, pin::kEpdReset, pin::kEpdCs}) hold(pin, p == kRailOff ? 0 : 1);
+    for (gpio_num_t pin : {pin::kTouchPower, pin::kTouchReset, pin::kMicPower, pin::kSdPower, pin::kSdCs,
+                           pin::kBuzzer}) {
+      hold(pin, 0);
+    }
+  }
+  gpio_deep_sleep_hold_en();
+  esp_sleep_enable_timer_wakeup(us);
+  ESP_LOGI(kTag, "Phase %d: deep sleep", int(p));
+  esp_deep_sleep_start();
+}
+
+void next_phase(Phase done, const Sample &end) {
+  if (!board::usb_powered()) save(done, {s_phase_start, end, 0, 0, 0, 0});
+  Phase next = Phase(done + 1);
+  if (next == kAwakeIdle && !board::usb_powered()) {
+    s_phase = kAwakeIdle;
+    s_phase_start = sample();
+    vTaskDelay(pdMS_TO_TICKS(kPhaseSeconds * 1000));
+    save(kAwakeIdle, {s_phase_start, sample(), 0, 0, 0, 0});
+    next = kRailOff;
+  }
+  if (next < kDone && !board::usb_powered()) deep_phase(next);
+  s_phase = kDone;
+  ESP_LOGI(kTag, "Power test done; switching off");
+  board::power_off();
 }
 
 // Continues after a deep-sleep phase, or waits for USB to go and starts.
 void power_test() {
-  if (s_phase >= kDeepOff && s_phase < kDone && board::woke_from_deep_sleep()) {
-    if (!board::usb_powered()) save(s_phase, {s_phase_start, sample(), 0, 0, 0, 0});
-    const Phase next = Phase(s_phase + 1);
-    if (next < kDone && !board::usb_powered()) deep_phase(next);
-    s_phase = kDone;
-    ESP_LOGI(kTag, "Power test done; switching off");
-    board::power_off();
-    return;
-  }
+  if (s_phase < kDone && board::woke_from_deep_sleep()) return next_phase(s_phase, s_wake_sample);
   ESP_LOGI(kTag, "Power test: unplug USB to start");
   while (board::usb_powered()) vTaskDelay(pdMS_TO_TICKS(1000));
   nvs_flash_erase_partition("nvs");
   nvs_flash_init();
   vTaskDelay(pdMS_TO_TICKS(5000));  // let the charger's current die away
-  deep_phase(kDeepOff);
+  deep_phase(kPanelAwake);
 }
 
 // --- Guided session --------------------------------------------------------------------------------------------
@@ -310,6 +339,7 @@ extern "C" void app_main() {
     nvs_flash_init();
   }
   ESP_ERROR_CHECK(sensors::init());
+  if (board::woke_from_deep_sleep() && s_phase < kDone) s_wake_sample = sample();
   ESP_ERROR_CHECK(display::init());
   float t;
   if (sensors::room_temperature(t)) display::set_temperature(t);
