@@ -13,7 +13,7 @@ if [ -e "$secrets" ]; then
 fi
 rbw unlocked 2>/dev/null || { echo "The vault is locked: run 'rbw unlock' first." >&2; exit 2; }
 
-# ESPHome's build output (generated main.cpp, firmware images) embeds the secrets: keep it private to this user.
-trap 'rm -f "$secrets"; chmod -R go-rwx firmware/.esphome 2>/dev/null || true' EXIT INT TERM
+# The build output (generated headers, firmware images) embeds the secrets: keep it private to this user.
+trap 'rm -f "$secrets"; chmod -R go-rwx build firmware/.esphome 2>/dev/null || true' EXIT INT TERM
 "$helper" restore "$secrets" >/dev/null
 "$@"

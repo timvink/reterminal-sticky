@@ -1,0 +1,7 @@
+# 16 MB of the 32 MB flash: ESP-IDF 5.4 addresses more only with experimental features, and this is plenty.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0x600000
+# The last 10 drawings: 10 slots of 96 KiB (header + 96,000-byte frame), see main/drawings.cpp.
+drawings, data, 0x40,    0x610000, 0xF0000

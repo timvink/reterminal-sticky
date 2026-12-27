@@ -8,11 +8,14 @@ IDF_COMMIT  := 5e2c8faca4791cfcd64457a26109ab64b2c7dfc4
 IDF_HOME    ?= $(HOME)/.local/share/esp-idf
 IDF_PATH    := $(IDF_HOME)/esp-idf-$(IDF_VERSION)
 IDF         := scripts/idf.sh $(IDF_HOME) $(IDF_VERSION)
-BUILD       := build/firmware
+# SPIKE=1 builds the hardware spike console (firmware/main/spike.cpp) instead of the apps.
+BUILD       := build/$(if $(SPIKE),spike,firmware)
+GEN         := $(BUILD)/gen
+IDF_ARGS    := -C firmware -B $(CURDIR)/$(BUILD) -DSDKCONFIG=$(CURDIR)/$(BUILD)/sdkconfig -DSTICKY_SPIKE=$(if $(SPIKE),1,0)
 # The drawing service. Point it at a test instance with e.g. `make flash DRAWINGS_URL=http://192.168.1.20:8787`.
 DRAWINGS_URL ?= https://sticky.home.timvink.nl
 
-# The ESPHome firmware, until the ESP-IDF firmware replaces it.
+# The ESPHome firmware, until the ESP-IDF firmware replaces it: make esphome-flash, esphome-ota, esphome-logs.
 ESPHOME  := scripts/with-secrets.sh uvx esphome@2026.12.2
 CONFIG   := firmware/pokemon-temp.yaml
 
@@ -20,8 +23,8 @@ OFFICIAL_URL    := https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/rele
 OFFICIAL_BIN    := backups/official/reterminal_sticky_1_2_0.bin
 OFFICIAL_SHA256 := 5cd55031ddee26cf32ed9e01dd89ed8d820bdbfe752d0140b136177fab26a2a2
 
-.PHONY: port info backup idf test compile ota clean restore restore-official
-.DEFAULT_GOAL := test
+.PHONY: port info backup idf test build _build flash logs clean restore restore-official esphome-flash esphome-ota esphome-logs
+.DEFAULT_GOAL := build
 
 port:
 	@test -n "$(PORT)" || { echo "No Sticky serial port found: see docs/connecting.md"; exit 1; }
@@ -50,20 +53,32 @@ test:
 	c++ $(TEST_FLAGS) -Wall -Wextra -Werror firmware/components/logic/*.cpp firmware/test/*.cpp build/test/cJSON.o -o build/test/run
 	build/test/run
 
-compile:
-	$(ESPHOME) compile $(CONFIG)
+# The firmware. Secrets exist only while scripts/with-secrets.sh runs; the generated headers go into $(GEN).
+build:
+	scripts/with-secrets.sh $(MAKE) --no-print-directory _build
 
-flash: port
+_build:
+	python3 firmware/gen/settings.py firmware/secrets.yaml $(GEN) $(DRAWINGS_URL)
+	uv run --quiet --script firmware/gen/assets.py assets $(GEN) build/cache
+	$(IDF) idf.py $(IDF_ARGS) build
+
+flash: port build
+	$(IDF) idf.py $(IDF_ARGS) -p $(PORT) -b 460800 flash
+
+# UART0 through the CH343P at 115200. Opening the port resets the Sticky (auto-reset circuit). Quit with Ctrl+].
+logs: port
+	$(IDF) idf.py $(IDF_ARGS) -p $(PORT) monitor
+
+esphome-flash: port
 	$(ESPHOME) run $(CONFIG) --device $(PORT)
 
-ota:
+esphome-ota:
 	$(ESPHOME) run $(CONFIG) --device sticky.local
 
-# Over USB. Without USB, http://sticky.local shows the logs.
-logs: port
+esphome-logs: port
 	$(ESPHOME) logs $(CONFIG) --device $(PORT)
 
-# The build output embeds the Wi-Fi passwords; this removes it (the next build is a full rebuild).
+# The build output embeds the Wi-Fi passwords and the drawings token; this removes it.
 clean:
 	rm -rf firmware/.esphome build
 

@@ -1,0 +1,465 @@
+// The Sticky's apps (docs/spec.md): Weer, the menu and Tekenen, and when to sleep (docs/power.md).
+//
+// Between events the chip is in deep sleep. What the panel shows is kept in RTC memory as a ui::Screen, so each wake
+// can draw that frame again and refresh only what changed. On USB power it stays awake.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <sys/time.h>
+
+#include "assets.h"
+#include "board.h"
+#include "config.h"
+#include "display.h"
+#include "drawings.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_sleep.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "mic.h"
+#include "net.h"
+#include "nvs_flash.h"
+#include "schedule.h"
+#include "secrets.h"
+#include "sensors.h"
+#include "store.h"
+#include "touch.h"
+#include "ui.h"
+#include "weather.h"
+
+namespace {
+
+constexpr char kTag[] = "sticky";
+constexpr int64_t kSecond = 1000000;
+constexpr int kMenuTimeoutS = 60;
+constexpr int kTekenenTimeoutS = 300;
+constexpr int kAwakeAfterInputS = 20;  // on battery, Weer stays awake this long after the last input
+constexpr int kMaxPartials = 30;        // then a full refresh, against ghosting
+constexpr bool kTouchWakes = false;     // touch rail off in deep sleep: docs/power.md
+constexpr int kPollMs = 20;
+
+// --- State that survives deep sleep ----------------------------------------------------------------------------
+
+struct Saved {
+  ui::Screen shown;          // what the panel shows
+  bool shown_valid;          // false after a cold boot: unknown, so the next refresh is a full one
+  uint16_t partials;         // partial refreshes since the last full one
+  int64_t last_fetch;        // unix time of the last weather fetch attempt, 0 = never
+  ui::Weather weather;       // from the last good fetch
+  bool time_synced;          // the clock was set from SNTP since this firmware started
+};
+RTC_DATA_ATTR Saved s;
+
+uint8_t *s_frame, *s_prev, *s_mono, *s_prev_mono;
+bool s_time_ok = false;  // the system time is right (RTC read and plausible, or SNTP)
+
+// --- Time ------------------------------------------------------------------------------------------------------
+
+std::time_t now() { return std::time(nullptr); }
+
+std::tm local(std::time_t t) {
+  std::tm lt;
+  localtime_r(&t, &lt);
+  return lt;
+}
+
+sticky::Moment moment(const std::tm &lt) { return {lt.tm_wday, lt.tm_hour * 60 + lt.tm_min}; }
+
+int utc_offset(std::time_t t) {
+  std::tm u, l;
+  gmtime_r(&t, &u);
+  localtime_r(&t, &l);
+  int d = (l.tm_hour - u.tm_hour) * 3600 + (l.tm_min - u.tm_min) * 60;
+  if (l.tm_yday != u.tm_yday) d += (l.tm_yday > u.tm_yday || l.tm_yday == 0) && u.tm_yday != 0 ? 86400 : -86400;
+  return d;
+}
+
+int minutes_since_fetch(std::time_t t) { return s.last_fetch == 0 ? -1 : int((t - s.last_fetch) / 60); }
+
+// The time from the PCF8563, which keeps time through deep sleep far better than the chip's RC oscillator.
+void load_time() {
+  std::time_t t;
+  s_time_ok = sensors::rtc_read(t) && t > 1767225600;  // after 2026-01-01
+  if (s_time_ok) {
+    timeval tv = {t, 0};
+    settimeofday(&tv, nullptr);
+  }
+  ESP_LOGI(kTag, "Clock %s", s_time_ok ? "from the RTC" : "unknown");
+}
+
+// --- Weather ---------------------------------------------------------------------------------------------------
+
+void fetch_weather() {
+  s.last_fetch = now();
+  if (!net::connect()) return;
+  if (net::sync_time()) {
+    s_time_ok = s.time_synced = true;
+    s.last_fetch = now();
+  }
+  char url[512];
+  snprintf(url, sizeof url, "https://api.open-meteo.com/v1/forecast?%s", sticky::kOpenMeteoQuery);
+  net::Response r = net::request("GET", url, nullptr, nullptr, nullptr, 0, 16384);
+  net::disconnect();
+  sticky::Weather w;
+  if (r.status == 200 && sticky::parse_open_meteo(reinterpret_cast<const char *>(r.body), r.len, w)) {
+    const sticky::Advice a = sticky::advise(w);
+    ui::Weather &u = s.weather;
+    u.valid = true;
+    u.temperature = int8_t(lroundf(w.temperature_c));
+    u.sky_now = uint8_t(sticky::sky_now(w));
+    u.sky_later = uint8_t(sticky::sky_later(w, utc_offset(now())));
+    u.outfit = uint8_t(a.outfit);
+    u.cloth_count = a.cloth_count;
+    for (int i = 0; i < 4; ++i) u.clothes[i] = i < a.cloth_count ? uint8_t(a.clothes[i]) : 0;
+    ESP_LOGI(kTag, "Weather: %.1f C (feels %.1f), outfit %s%s%s%s, now %s, later %s", w.temperature_c,
+             a.feels_like_c, sticky::outfit_id(a.outfit), a.rain ? ", rain" : "", a.heavy_rain ? ", heavy" : "",
+             a.snow ? ", snow" : "", sticky::sky_id(sticky::Sky(u.sky_now)), sticky::sky_id(sticky::Sky(u.sky_later)));
+  } else {
+    ESP_LOGW(kTag, "Weather fetch failed (%d)", r.status);
+  }
+  net::release(r);
+}
+
+// --- Screen ----------------------------------------------------------------------------------------------------
+
+// The Weer fields that follow the clock. The clock shows while awake, and while asleep only in its hours.
+void follow_clock(ui::Screen &w, bool awake) {
+  const std::tm lt = local(now());
+  w.year = int16_t(lt.tm_year + 1900);
+  w.month = uint8_t(lt.tm_mon + 1);
+  w.day = uint8_t(lt.tm_mday);
+  w.weekday = uint8_t(lt.tm_wday);
+  const bool clock = s_time_ok && (awake || sticky::clock_shown(moment(lt)));
+  w.hour = int8_t(clock ? lt.tm_hour : -1);
+  w.minute = int8_t(clock ? lt.tm_min : 0);
+  w.character = uint8_t(assets::kCharacterCount ? lt.tm_yday % assets::kCharacterCount : 0);
+  w.weather = s.weather;
+}
+
+// A full (grey) refresh when the picture changes: another view, new weather or character, a drawing.
+bool needs_full(const ui::Screen &from, const ui::Screen &to) {
+  if (from.view != to.view) return to.view != ui::View::Menu && !(to.view == ui::View::Tekenen && to.note != ui::Note::None);
+  switch (to.view) {
+    case ui::View::Weer:
+      return memcmp(&from.weather, &to.weather, sizeof to.weather) != 0 || from.character != to.character;
+    case ui::View::Tekenen:
+      return to.note == ui::Note::None && (from.note != ui::Note::None || from.drawing != to.drawing);
+    case ui::View::Menu: break;
+  }
+  return false;
+}
+
+void present(const ui::Screen &want, bool force_full = false) {
+  if (s.shown_valid && want == s.shown && !force_full) return;
+  sticky::Canvas frame(s_frame);
+  ui::render(want, frame);
+  const bool full = force_full || !s.shown_valid || s.partials >= kMaxPartials || needs_full(s.shown, want);
+  if (full) {
+    display::show_gray4(s_frame);
+    s.partials = 0;
+  } else {
+    sticky::Canvas prev(s_prev);
+    ui::render(s.shown, prev);  // the frame on the panel, drawn again: it may not be in memory after deep sleep
+    frame.to_mono(s_mono);
+    prev.to_mono(s_prev_mono);
+    display::show_mono(s_mono, s_prev_mono);
+    ++s.partials;
+  }
+  s.shown = want;
+  s.shown_valid = true;
+}
+
+// --- Input -----------------------------------------------------------------------------------------------------
+
+enum class Key : uint8_t { None, Ai, Up, Down };
+
+struct Input {
+  enum Kind : uint8_t { None, Press, Release, Tap } kind = None;
+  Key key = Key::None;
+  int held_ms = 0;  // Release
+  int x = 0, y = 0;  // Tap
+};
+
+class Buttons {
+ public:
+  // A button held since boot (the wake press) is ignored until it is released.
+  Buttons() {
+    for (int i = 0; i < 3; ++i) ignore_[i] = down_[i] = level(i);
+  }
+  Input poll() {
+    const int64_t t = esp_timer_get_time();
+    for (int i = 0; i < 3; ++i) {
+      const bool d = level(i);
+      if (d == down_[i]) continue;
+      down_[i] = d;
+      if (ignore_[i]) {
+        ignore_[i] = d;
+        continue;
+      }
+      Input in;
+      in.key = Key(i + 1);
+      if (d) {
+        since_[i] = t;
+        in.kind = Input::Press;
+      } else {
+        in.kind = Input::Release;
+        in.held_ms = int((t - since_[i]) / 1000);
+      }
+      return in;
+    }
+    return {};
+  }
+  bool down(Key k) const { return down_[int(k) - 1]; }
+
+ private:
+  static bool level(int i) {
+    static const gpio_num_t pins[] = {pin::kButtonAi, pin::kButtonUp, pin::kButtonDown};
+    return gpio_get_level(pins[i]) == 0;
+  }
+  bool down_[3], ignore_[3];
+  int64_t since_[3] = {};
+};
+
+// --- Tekenen ---------------------------------------------------------------------------------------------------
+
+ui::Note error_note(const char *error) {
+  if (strcmp(error, "not_understood") == 0) return ui::Note::NotUnderstood;
+  if (strcmp(error, "rejected") == 0) return ui::Note::Rejected;
+  return ui::Note::Failed;
+}
+
+// Uploads a recording and waits for the drawing. Returns what to show next.
+ui::Note make_drawing(const uint8_t *wav, size_t wav_bytes) {
+  if (!net::connect()) return ui::Note::Offline;
+  char url[256];
+  snprintf(url, sizeof url, "%s/api/drawings", config::kDrawingsUrl);
+  net::Response r = net::request("POST", url, secrets::kDrawingsToken, "audio/wav", wav, wav_bytes, 2048);
+  sticky::DrawingInfo info;
+  const int status = r.status;
+  const bool ok = status == 202 && sticky::parse_drawing(reinterpret_cast<const char *>(r.body), r.len, info);
+  net::release(r);
+  if (!ok) {
+    net::disconnect();
+    ESP_LOGW(kTag, "Upload failed: HTTP %d", status);
+    return status == 0 ? ui::Note::Offline : status == 429 ? ui::Note::Busy : ui::Note::Failed;
+  }
+  ESP_LOGI(kTag, "Drawing %s submitted", info.id);
+  ui::Note note = ui::Note::Failed;
+  snprintf(url, sizeof url, "%s/api/drawings/%s", config::kDrawingsUrl, info.id);
+  for (int i = 0; i < 90 && info.status == sticky::DrawingStatus::Pending; ++i) {
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    r = net::request("GET", url, secrets::kDrawingsToken, nullptr, nullptr, 0, 2048);
+    if (r.status == 200) sticky::parse_drawing(reinterpret_cast<const char *>(r.body), r.len, info);
+    net::release(r);
+  }
+  if (info.status == sticky::DrawingStatus::Done) {
+    snprintf(url, sizeof url, "%s/api/drawings/%s.raw", config::kDrawingsUrl, info.id);
+    r = net::request("GET", url, secrets::kDrawingsToken, nullptr, nullptr, 0, store::kFrameBytes);
+    if (r.status == 200 && r.len == store::kFrameBytes && store::add(info.id, info.prompt, r.body) == ESP_OK)
+      note = ui::Note::None;
+    net::release(r);
+  } else if (info.status == sticky::DrawingStatus::Failed) {
+    note = error_note(info.error);
+  }
+  ESP_LOGI(kTag, "Drawing %s: prompt \"%s\", error \"%s\"", info.id, info.prompt, info.error);
+  net::disconnect();
+  return note;
+}
+
+void open_tekenen(ui::Screen &w) {
+  w.view = ui::View::Tekenen;
+  w.drawing = 0;
+  w.note = store::count() > 0 ? ui::Note::None : ui::Note::Empty;
+}
+
+// --- Sleep -----------------------------------------------------------------------------------------------------
+
+[[noreturn]] void sleep_until_next_wake() {
+  ui::Screen want = s.shown;
+  want.view = ui::View::Weer;
+  follow_clock(want, false);  // hides the clock outside its hours
+  present(want);
+  const std::time_t t = now();
+  std::tm target = local(t);
+  const int k = sticky::minutes_to_next_wake(moment(target), minutes_since_fetch(t));
+  target.tm_sec = 0;
+  target.tm_min += k;
+  target.tm_isdst = -1;
+  const std::time_t wake = mktime(&target);
+  timeval tv;
+  gettimeofday(&tv, nullptr);
+  // A second past the minute: the RC clock that times deep sleep may run a little fast.
+  const int64_t us = (int64_t(wake) - tv.tv_sec) * kSecond - tv.tv_usec + kSecond;
+  if (!kTouchWakes) touch::power_off();
+  board::deep_sleep(uint64_t(std::max<int64_t>(us, kSecond)), kTouchWakes, kTouchWakes, 0);
+}
+
+// --- The app ---------------------------------------------------------------------------------------------------
+
+void run() {
+  const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  const uint64_t ext1 = cause == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0;
+  const bool by_user = ext1 != 0;
+  const bool cold = !board::woke_from_deep_sleep();
+  if (cold) s = {};
+  ESP_LOGI(kTag, "%s, USB %s", cold ? "Cold boot" : by_user ? "Woken by input" : "Woken by the timer",
+           board::usb_powered() ? "on" : "off");
+
+  // A timer wake that came early (the RC clock): wait for the minute.
+  if (cause == ESP_SLEEP_WAKEUP_TIMER && s_time_ok) {
+    const int sec = local(now()).tm_sec;
+    if (sec >= 55) vTaskDelay(pdMS_TO_TICKS((61 - sec) * 1000));
+  }
+
+  bool interactive = by_user || cold || board::usb_powered();
+  if (interactive && touch::init() != ESP_OK) ESP_LOGW(kTag, "No touch");
+  Buttons buttons;
+  ui::Screen want = s.shown_valid ? s.shown : ui::Screen{};
+  if (by_user) {
+    want.view = ui::View::Menu;  // any button (or touch) opens the menu
+    want.selected = 0;
+  }
+  if (want.view == ui::View::Weer) follow_clock(want, interactive);
+  if (cold) present(want, true);  // something on the screen at once; the weather follows
+
+  int64_t last_input = by_user ? esp_timer_get_time() : -kAwakeAfterInputS * kSecond;
+  int64_t recording_since = 0;
+  int last_minute = -1;
+  for (;;) {
+    const std::time_t t = now();
+    const std::tm lt = local(t);
+    const int64_t idle_s = (esp_timer_get_time() - last_input) / kSecond;
+    // Timeouts back to Weer.
+    if ((want.view == ui::View::Menu && idle_s >= kMenuTimeoutS) ||
+        (want.view == ui::View::Tekenen && recording_since == 0 && idle_s >= kTekenenTimeoutS))
+      want.view = ui::View::Weer;
+    // Once a minute (and at once): the weather, when due.
+    bool fetched = false;
+    if (lt.tm_min != last_minute) {
+      last_minute = lt.tm_min;
+      const int since = minutes_since_fetch(t);
+      const bool missing = !s.weather.valid && (since < 0 || since >= 10);  // e.g. after a cold boot at night
+      if (want.view == ui::View::Weer && (missing || sticky::weather_due(moment(lt), since))) {
+        fetch_weather();
+        fetched = true;
+      }
+      float c;
+      if (sensors::room_temperature(c)) display::set_temperature(c);
+    }
+    if (want.view == ui::View::Weer) follow_clock(want, interactive || board::usb_powered());
+    present(want, fetched);  // a fetch also clears the ghosting of the minute updates
+
+    if (!board::usb_powered() && want.view == ui::View::Weer && idle_s >= kAwakeAfterInputS) {
+      sensors::Battery b;
+      if (sensors::battery(b))
+        ESP_LOGI(kTag, "Battery %d %%, %d mV, %.1f mA", b.state_of_charge, b.millivolts, b.current_ma);
+      sleep_until_next_wake();
+    }
+    if (!interactive && board::usb_powered()) {
+      interactive = true;
+      touch::init();
+    }
+
+    // Input, until the next second.
+    const int64_t until = esp_timer_get_time() + kSecond;
+    while (esp_timer_get_time() < until) {
+      Input in = buttons.poll();
+      int x, y;
+      if (in.kind == Input::None && interactive && touch::poll_tap(x, y)) {
+        in.kind = Input::Tap;
+        in.x = x;
+        in.y = y;
+      }
+      // Tekenen: a recording runs from the AI press until its release or 10 s.
+      if (recording_since != 0 && ((in.kind == Input::Release && in.key == Key::Ai) || !mic::recording())) {
+        recording_since = 0;
+        size_t bytes;
+        float seconds;
+        const uint8_t *wav = mic::stop(bytes, seconds);
+        if (seconds < 0.5f) {
+          open_tekenen(want);  // too short to say anything: back to what it showed
+        } else {
+          want.note = ui::Note::Working;
+          present(want);
+          want.note = make_drawing(wav, bytes);
+          want.drawing = 0;
+          if (want.note == ui::Note::None && store::count() == 0) want.note = ui::Note::Empty;
+        }
+        last_input = esp_timer_get_time();
+        break;
+      }
+      if (in.kind == Input::None || recording_since != 0) {
+        vTaskDelay(pdMS_TO_TICKS(kPollMs));
+        continue;
+      }
+      last_input = esp_timer_get_time();
+      if (in.kind == Input::Tap) {  // a touch opens the menu; in the menu it opens a tile
+        const int tile = want.view == ui::View::Menu ? ui::menu_tile_at(in.x, in.y) : -1;
+        if (tile == 0) {
+          want.view = ui::View::Weer;
+        } else if (tile == 1) {
+          open_tekenen(want);
+        } else if (want.view != ui::View::Menu) {
+          want.view = ui::View::Menu;
+          want.selected = 0;
+        }
+        break;
+      }
+      switch (want.view) {
+        case ui::View::Weer:
+          if (in.kind == Input::Release) {
+            want.view = ui::View::Menu;
+            want.selected = 0;
+          }
+          break;
+        case ui::View::Menu:
+          if (in.kind != Input::Release) break;
+          if (in.key == Key::Ai) {
+            if (want.selected == 0) want.view = ui::View::Weer; else open_tekenen(want);
+          } else {
+            want.selected ^= 1;
+          }
+          break;
+        case ui::View::Tekenen:
+          if (in.key == Key::Ai && in.kind == Input::Press && mic::start()) {
+            recording_since = esp_timer_get_time();
+            want.note = ui::Note::Listening;
+          } else if (in.kind == Input::Release && in.key != Key::Ai && store::count() > 0) {
+            const int d = (want.note == ui::Note::None ? want.drawing : -1) + (in.key == Key::Down ? 1 : -1);
+            want.drawing = uint8_t(std::clamp(d, 0, store::count() - 1));
+            want.note = ui::Note::None;
+          }
+          break;
+      }
+      break;
+    }
+  }
+}
+
+}  // namespace
+
+extern "C" void app_main() {
+  ESP_ERROR_CHECK(board::init());
+  if (nvs_flash_init() != ESP_OK) {
+    nvs_flash_erase();
+    nvs_flash_init();
+  }
+  setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // Europe/Amsterdam
+  tzset();
+  ESP_ERROR_CHECK(sensors::init());
+  load_time();
+  ESP_ERROR_CHECK(display::init());
+  ESP_ERROR_CHECK(store::init());
+  ESP_ERROR_CHECK(mic::init());
+  s_frame = static_cast<uint8_t *>(heap_caps_malloc(sticky::Canvas::kBytes, MALLOC_CAP_SPIRAM));
+  s_prev = static_cast<uint8_t *>(heap_caps_malloc(sticky::Canvas::kBytes, MALLOC_CAP_SPIRAM));
+  s_mono = static_cast<uint8_t *>(heap_caps_malloc(sticky::Canvas::kMonoBytes, MALLOC_CAP_SPIRAM));
+  s_prev_mono = static_cast<uint8_t *>(heap_caps_malloc(sticky::Canvas::kMonoBytes, MALLOC_CAP_SPIRAM));
+  float c;
+  if (sensors::room_temperature(c)) display::set_temperature(c);
+  run();
+}
