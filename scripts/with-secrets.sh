@@ -14,6 +14,6 @@ fi
 rbw unlocked 2>/dev/null || { echo "The vault is locked: run 'rbw unlock' first." >&2; exit 2; }
 
 # The build output (generated headers, firmware images) embeds the secrets: keep it private to this user.
-trap 'rm -f "$secrets"; chmod -R go-rwx build firmware/.esphome 2>/dev/null || true' EXIT INT TERM
+trap 'rm -f "$secrets"; chmod -R go-rwx build 2>/dev/null || true' EXIT INT TERM
 "$helper" restore "$secrets" >/dev/null
 "$@"

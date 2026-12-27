@@ -9,23 +9,18 @@ IDF_HOME    ?= $(HOME)/.local/share/esp-idf
 IDF_PATH    := $(IDF_HOME)/esp-idf-$(IDF_VERSION)
 IDF         := scripts/idf.sh $(IDF_HOME) $(IDF_VERSION)
 # ON_BATTERY=1 sleeps as on battery while on USB, to follow the sleep path in the logs.
-# SPIKE=1 builds the hardware spike console (firmware/main/spike.cpp) instead of the apps.
-BUILD       := build/$(if $(SPIKE),spike,firmware)
+BUILD       := build/firmware
 GEN         := $(BUILD)/gen
-IDF_ARGS    := -C firmware -B $(CURDIR)/$(BUILD) -DSDKCONFIG=$(CURDIR)/$(BUILD)/sdkconfig -DSTICKY_SPIKE=$(if $(SPIKE),1,0) \
+IDF_ARGS    := -C firmware -B $(CURDIR)/$(BUILD) -DSDKCONFIG=$(CURDIR)/$(BUILD)/sdkconfig \
                -DSTICKY_ON_BATTERY=$(if $(ON_BATTERY),1,0)
 # The drawing service. Point it at a test instance with e.g. `make flash DRAWINGS_URL=http://192.168.1.20:8787`.
 DRAWINGS_URL ?= https://sticky.home.timvink.nl
-
-# The ESPHome firmware, until the ESP-IDF firmware replaces it: make esphome-flash, esphome-ota, esphome-logs.
-ESPHOME  := scripts/with-secrets.sh uvx esphome@2026.12.2
-CONFIG   := firmware/pokemon-temp.yaml
 
 OFFICIAL_URL    := https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/releases/download/firmware-official-v1.2.0/reterminal_sticky_1_2_0.bin
 OFFICIAL_BIN    := backups/official/reterminal_sticky_1_2_0.bin
 OFFICIAL_SHA256 := 5cd55031ddee26cf32ed9e01dd89ed8d820bdbfe752d0140b136177fab26a2a2
 
-.PHONY: port info backup idf test preview build _build flash logs clean restore restore-official esphome-flash esphome-ota esphome-logs
+.PHONY: port info backup idf test preview build _build flash logs clean restore restore-official
 .DEFAULT_GOAL := build
 
 port:
@@ -82,18 +77,9 @@ flash: port build
 logs: port
 	$(IDF) idf.py $(IDF_ARGS) -p $(PORT) monitor
 
-esphome-flash: port
-	$(ESPHOME) run $(CONFIG) --device $(PORT)
-
-esphome-ota:
-	$(ESPHOME) run $(CONFIG) --device sticky.local
-
-esphome-logs: port
-	$(ESPHOME) logs $(CONFIG) --device $(PORT)
-
 # The build output embeds the Wi-Fi passwords and the drawings token; this removes it.
 clean:
-	rm -rf firmware/.esphome build
+	rm -rf build
 
 # Write back your own dump: make restore BACKUP=backups/sticky-YYYYMMDD-HHMMSS.bin
 restore: port
