@@ -4,3 +4,4 @@ firmware/.esphome/
 backups/
 *.bin
 firmware/.gitignore
+build/
