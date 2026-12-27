@@ -49,6 +49,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 REPO = Path(__file__).resolve().parent.parent
 ASSETS = REPO / "assets"
 MOCKUPS = REPO / "docs" / "mockups"
+BASES = Path(__file__).resolve().parent / "art-base"
 CACHE = Path(os.environ.get("STICKY_ART_CACHE", Path.home() / ".cache" / "reterminal-sticky-art"))
 
 MODEL = "gpt-image-2.6-sunburst"
@@ -210,6 +211,10 @@ class Item:
 
     @property
     def raw(self) -> Path:
+        # Base images are the references every outfit is drawn from: kept in the repo, since a
+        # regenerated base would no longer match the outfits made from the old one.
+        if self.key.startswith("base/"):
+            return BASES / f"{self.key.removeprefix('base/')}.png"
         return CACHE / "raw" / f"{self.key}.png"
 
 
