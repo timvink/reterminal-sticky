@@ -30,7 +30,7 @@ After the first USB flash, the device joins `Meterkast` or `VinkMesh` and is rea
 - `make ota`: flash over Wi-Fi
 - `make logs`: logs over Wi-Fi when no USB port is found
 
-With no known network in range, it opens the access point `Sticky Setup`. The password is `fallback_ap_password` in `firmware/secrets.yaml`. Join it and enter new Wi-Fi credentials in the page that opens.
+With no known network in range, it opens the access point `Sticky Setup`. The password is `fallback_ap_password` in the vault (see [secrets.md](secrets.md)). Join it and enter new Wi-Fi credentials in the page that opens.
 
 ## Power
 

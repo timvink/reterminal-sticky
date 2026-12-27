@@ -41,8 +41,9 @@ The artwork is downloaded from [PokéAPI](https://github.com/PokeAPI/sprites) at
 
 ## Quick start
 
+Secrets come from the rbw vault at build time and are never kept in the repo (see [docs/secrets.md](docs/secrets.md)).
+
 ```sh
-cp firmware/secrets.example.yaml firmware/secrets.yaml   # fill in the Wi-Fi passwords
 make backup     # once: dump the factory flash to backups/
 make flash      # build and flash over USB
 make logs       # serial or Wi-Fi logs

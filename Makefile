@@ -1,4 +1,4 @@
-ESPHOME  := uvx esphome@2026.12.2
+ESPHOME  := scripts/with-secrets.sh uvx esphome@2026.12.2
 ESPTOOL  := uvx esptool@5.7.0
 CONFIG   := firmware/pokemon-temp.yaml
 PORT     ?= $(firstword $(wildcard /dev/cu.wchusbserial* /dev/cu.usbmodem* /dev/cu.usbserial*))
@@ -8,7 +8,7 @@ OFFICIAL_URL    := https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/rele
 OFFICIAL_BIN    := backups/official/reterminal_sticky_1_2_0.bin
 OFFICIAL_SHA256 := 5cd55031ddee26cf32ed9e01dd89ed8d820bdbfe752d0140b136177fab26a2a2
 
-.PHONY: port info backup compile flash ota logs restore restore-official
+.PHONY: port info backup compile flash ota logs clean restore restore-official
 .DEFAULT_GOAL := compile
 
 port:
@@ -22,23 +22,24 @@ info: port
 # Full 32MB dump of the factory flash. Do this once, before the first `make flash`.
 backup: port
 	mkdir -p backups
-	$(ESPTOOL) --port $(PORT) --baud 921600 read-flash 0 0x2000000 backups/sticky-$(STAMP).bin
+	$(ESPTOOL) --port $(PORT) --baud 460800 read-flash 0 0x2000000 backups/sticky-$(STAMP).bin
 	shasum -a 256 backups/sticky-$(STAMP).bin | tee backups/sticky-$(STAMP).bin.sha256
 
-firmware/secrets.yaml:
-	@echo "Copy firmware/secrets.example.yaml to firmware/secrets.yaml and fill in the Wi-Fi passwords."; exit 1
-
-compile: firmware/secrets.yaml
+compile:
 	$(ESPHOME) compile $(CONFIG)
 
-flash: port firmware/secrets.yaml
+flash: port
 	$(ESPHOME) run $(CONFIG) --device $(PORT)
 
-ota: firmware/secrets.yaml
+ota:
 	$(ESPHOME) run $(CONFIG) --device sticky.local
 
-logs: firmware/secrets.yaml
+logs:
 	$(ESPHOME) logs $(CONFIG) --device $(or $(PORT),sticky.local)
+
+# The build output embeds the Wi-Fi passwords; this removes it (the next build is a full rebuild).
+clean:
+	rm -rf firmware/.esphome
 
 # Write back your own dump: make restore BACKUP=backups/sticky-YYYYMMDD-HHMMSS.bin
 restore: port
