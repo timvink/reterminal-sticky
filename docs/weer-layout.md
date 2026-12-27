@@ -21,7 +21,7 @@ One family: **Nunito** (SIL Open Font License 1.1), variable font `ofl/nunito/Nu
 | Use | Weight | Size (px) |
 |---|---|---|
 | Clock | Black (900) | 128 |
-| Temperature | Black (900) | 104 |
+| Temperature | Black (900) | 96 |
 | Date | ExtraBold (800) | 36 |
 | "nu" / "straks" | ExtraBold (800) | 26 |
 | Clothing labels | ExtraBold (800) | 22 |
@@ -66,7 +66,7 @@ x: 0        336                                        792 800
 | Mascot | `8, 72, 320, 400` | the 320×400 image, which is already bottom-aligned inside its canvas |
 | Clock "07:42" | `336, 4, 456, 124` | Nunito Black 128, left-aligned at x 336, baseline y 118. Always `HH:MM`, 24 h. |
 | Date "ma 28 dec" | `336, 134, 456, 40` | Nunito ExtraBold 36, left-aligned, baseline y 166. Weekday `ma di wo do vr za zo`, month `jan feb mrt apr mei jun jul aug sep okt nov dec`. |
-| Temperature "8°" | `336, 180, 212, 150` | Nunito Black 104, left-aligned, vertically centred on the icon row (baseline y 290). The actual (not feels-like) temperature, rounded, with an ASCII `-` for negatives. "-12°" is 212 px wide and still fits. |
+| Temperature "8°" | `336, 180, 208, 150` | Nunito Black 96, left-aligned, vertically centred on the icon row (baseline y 290). The actual (not feels-like) temperature, rounded, with an ASCII `-` for negatives. "-12°" is 196 px wide and still fits. |
 | Weather now icon | `548, 180, 120, 120` | `assets/weather/<id>.png` |
 | "nu" label | `548, 302, 120, 30` | Nunito ExtraBold 26, centred under the icon |
 | Weather later icon | `672, 180, 120, 120` | for the worst weather in the coming ~6 h of today |
@@ -142,7 +142,7 @@ All message screens share one layout: an icon in the middle and one or two lines
 | Element | Rect | Notes |
 |---|---|---|
 | State icon | `300, 50, 200, 200` | from `assets/ui/` |
-| Message | `30, 280, 740, 120` | Nunito ExtraBold 40, centred, wrapped to at most 2 lines, line height 52, first baseline y 320 |
+| Message | `30, 280, 740, 120` | Nunito ExtraBold 40, centred, first baseline y 320; if it does not fit 740 px, split into the two most balanced lines (line height 52) |
 
 | State | Icon | Message |
 |---|---|---|
