@@ -19,8 +19,6 @@ namespace {
 constexpr char kTag[] = "mic";
 constexpr size_t kMaxSamples = size_t(kSampleRate) * kMaxSeconds;
 constexpr size_t kSkipSamples = kSampleRate / 10;  // the first 100 ms: power-up click and filter settling
-constexpr float kTargetPeak = 0.5f;               // normalise the loudest sample to -6 dBFS ...
-constexpr float kMaxGain = 16.0f;                 // ... with at most +24 dB, so silence stays silent
 
 i2s_chan_handle_t s_rx = nullptr;
 uint8_t *s_wav = nullptr;  // header, then samples
@@ -50,7 +48,8 @@ void record_task(void *) {
 
 float dbfs(float peak) { return peak > 0 ? 20.0f * log10f(peak / 32768.0f) : -120.0f; }
 
-// Removes the DC offset and normalises the level; logs the levels, so the service's silence cut-off can be tuned.
+// Removes the DC offset and logs the levels, so the service's silence cut-off (about -50 dBFS peak) can be tuned.
+// No gain: it would lift room noise over that cut-off.
 void condition() {
   int16_t *s = samples();
   double mean = 0;
@@ -64,11 +63,9 @@ void condition() {
     energy += double(v) * v;
   }
   const float rms = s_samples ? float(sqrt(energy / s_samples)) : 0;
-  const float gain = peak > 0 ? std::min(kMaxGain, kTargetPeak * 32767.0f / peak) : 1.0f;
-  for (size_t i = 0; i < s_samples; ++i)
-    s[i] = int16_t(std::clamp(float(s[i] - mean) * gain, -32768.0f, 32767.0f));
-  ESP_LOGI(kTag, "Recorded %.1f s: peak %.1f dBFS, rms %.1f dBFS, dc %.0f; gain %.1fx -> peak %.1f dBFS",
-           float(s_samples) / kSampleRate, dbfs(peak), dbfs(rms), mean, gain, dbfs(peak * gain));
+  for (size_t i = 0; i < s_samples; ++i) s[i] = int16_t(std::clamp(float(s[i] - mean), -32768.0f, 32767.0f));
+  ESP_LOGI(kTag, "Recorded %.1f s: peak %.1f dBFS, rms %.1f dBFS, dc offset %.0f", float(s_samples) / kSampleRate,
+           dbfs(peak), dbfs(rms), mean);
 }
 
 }  // namespace

@@ -20,3 +20,6 @@ idf_component_register(
              esp_wifi esp_netif esp_http_client esp-tls mbedtls esp_partition gt911 pcf8563 logic
 )
 target_add_binary_data(${COMPONENT_TARGET} "${gen}/assets.bin" BINARY)
+if(STICKY_ON_BATTERY)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE STICKY_ON_BATTERY=1)
+endif()

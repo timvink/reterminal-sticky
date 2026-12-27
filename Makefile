@@ -8,10 +8,12 @@ IDF_COMMIT  := 5e2c8faca4791cfcd64457a26109ab64b2c7dfc4
 IDF_HOME    ?= $(HOME)/.local/share/esp-idf
 IDF_PATH    := $(IDF_HOME)/esp-idf-$(IDF_VERSION)
 IDF         := scripts/idf.sh $(IDF_HOME) $(IDF_VERSION)
+# ON_BATTERY=1 sleeps as on battery while on USB, to follow the sleep path in the logs.
 # SPIKE=1 builds the hardware spike console (firmware/main/spike.cpp) instead of the apps.
 BUILD       := build/$(if $(SPIKE),spike,firmware)
 GEN         := $(BUILD)/gen
-IDF_ARGS    := -C firmware -B $(CURDIR)/$(BUILD) -DSDKCONFIG=$(CURDIR)/$(BUILD)/sdkconfig -DSTICKY_SPIKE=$(if $(SPIKE),1,0)
+IDF_ARGS    := -C firmware -B $(CURDIR)/$(BUILD) -DSDKCONFIG=$(CURDIR)/$(BUILD)/sdkconfig -DSTICKY_SPIKE=$(if $(SPIKE),1,0) \
+               -DSTICKY_ON_BATTERY=$(if $(ON_BATTERY),1,0)
 # The drawing service. Point it at a test instance with e.g. `make flash DRAWINGS_URL=http://192.168.1.20:8787`.
 DRAWINGS_URL ?= https://sticky.home.timvink.nl
 

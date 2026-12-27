@@ -353,6 +353,7 @@ void print_battery_history() {
   // A second past the minute: the RC clock that times deep sleep may run a little fast.
   const int64_t us = (int64_t(wake) - tv.tv_sec) * kSecond - tv.tv_usec + kSecond;
   if (!kTouchWakes) touch::power_off();
+  ESP_LOGI(kTag, "Awake %lld ms", esp_timer_get_time() / 1000);
   board::deep_sleep(uint64_t(std::max<int64_t>(us, kSecond)), kTouchWakes, kTouchWakes, 0);
 }
 

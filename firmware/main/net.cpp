@@ -122,8 +122,10 @@ bool connect() {
     ok = k >= 0 && attempt(k, nullptr, 10000);
   }
   if (ok) {
-    ESP_LOGI(kTag, "Joined %s in %lld ms", secrets::kNetworks[s_last.index].ssid,
-             (esp_timer_get_time() - start) / 1000);
+    esp_netif_ip_info_t ip = {};
+    esp_netif_get_ip_info(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"), &ip);
+    ESP_LOGI(kTag, "Joined %s in %lld ms, IP " IPSTR, secrets::kNetworks[s_last.index].ssid,
+             (esp_timer_get_time() - start) / 1000, IP2STR(&ip.ip));
   } else {
     s_last.index = -1;
     ESP_LOGW(kTag, "No known network (%lld ms)", (esp_timer_get_time() - start) / 1000);

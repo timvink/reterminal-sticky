@@ -90,7 +90,13 @@ esp_err_t init() {
 }
 
 i2c_master_bus_handle_t sensor_bus() { return s_sensor_bus; }
+// STICKY_ON_BATTERY (make flash ON_BATTERY=1) behaves as on battery while on USB, so the sleep path can be followed
+// in the logs.
+#ifdef STICKY_ON_BATTERY
+bool usb_powered() { return false; }
+#else
 bool usb_powered() { return gpio_get_level(pin::kUsbPower) != 0; }
+#endif
 bool woke_from_deep_sleep() { return s_woke; }
 
 void deep_sleep(uint64_t sleep_us, bool keep_touch_powered, bool touch_wake, int touch_level) {
