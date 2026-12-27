@@ -14,7 +14,7 @@ The serial port appears as one of these:
 - `/dev/cu.usbmodem*`: macOS's built-in CDC-ACM driver (seen on this device, no driver install needed)
 - `/dev/cu.wchusbserial*`: if WCH's CH34x driver is installed
 
-`make port` prints the one it finds. Override it with `make flash PORT=/dev/cu.xxx`.
+Other devices can show up as `/dev/cu.usbmodem*` too (an LG monitor's controls do on this Mac), so [scripts/port.sh](../scripts/port.sh) picks the port by the CH343P's USB vendor ID (0x1A86). `make port` prints it. Override it with `make flash PORT=/dev/cu.xxx`.
 
 ## Download mode
 
@@ -22,18 +22,19 @@ The [schematic](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/ma
 
 This works on this device. Long reads at 921600 baud hit serial errors, so `make backup` reads in 512 KB chunks at 460800 with retries, and resumes if rerun with the same `OUT=`. `make info` checks the connection. It prints the flash chip ID and the security state, which should show secure boot and flash encryption both disabled.
 
+## Logs
+
+`make logs` opens the serial monitor at 115200 baud (`idf.py monitor`, which decodes crash backtraces; quit with Ctrl+]). Opening the port resets the Sticky through the auto-reset circuit, so the log starts at boot. On battery there is no log: the CH343P runs from USB power.
+
 ## Wi-Fi
 
-After the first USB flash, the device joins `Meterkast` or `VinkMesh` and is reachable as `sticky.local`:
-
-- http://sticky.local: live temperature and humidity, plus logs (`make logs` reads them over USB)
-- `make ota`: flash over Wi-Fi
-
-With no known network in range, it opens the access point `Sticky Setup`. The password is `fallback_ap_password` in the vault (see [secrets.md](secrets.md)). Join it and enter new Wi-Fi credentials in the page that opens.
+The firmware joins `Meterkast` or `VinkMesh` (passwords in the vault, see [secrets.md](secrets.md)) only for as long as it needs: a weather fetch every 30 minutes by day, and a drawing. It remembers the last network's channel and access point, so a reconnect takes about a second. There is no access point, web page or over-the-air update: flash over USB.
 
 ## Power
 
-On battery, the AI button switches the 3.3 V rail on only while it is held down. To keep it on, firmware latches it with a 74AHC1G79 flip-flop (schematic sheet 6): drive GPIO45 (PWR_HOLD, the D input) HIGH, then give GPIO46 (PWR_LOCK, the clock) a rising edge. The flip-flop runs on the 3.3 V rail it keeps enabled, so the latch survives ESP32 resets such as an OTA update. To power off, clock in a LOW. The firmware latches the rail at boot.
+On battery, the AI button switches the 3.3 V rail on only while it is held down. To keep it on, firmware latches it with a 74AHC1G79 flip-flop (schematic sheet 6): drive GPIO45 (PWR_HOLD, the D input) HIGH, then give GPIO46 (PWR_LOCK, the clock) a rising edge. The flip-flop runs on the 3.3 V rail it keeps enabled, so the latch survives ESP32 resets and deep sleep. To power off, clock in a LOW. The firmware latches the rail at boot and holds both pins through deep sleep.
+
+The PCF8563's interrupt output (RTC_INTn) drives VDD_3V3_ENn, the rail's enable, directly (schematic, top sheet). So an RTC alarm or timer can switch the board on from fully off. The firmware doesn't use this: from off, only the AI button would wake it (see [power.md](power.md)).
 
 On USB, the rail is on regardless. GPIO9 reads HIGH when USB power is present.
 

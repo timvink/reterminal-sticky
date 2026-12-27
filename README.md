@@ -1,6 +1,6 @@
 # reTerminal Sticky
 
-Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/sticky/docs/en/device-guide/hardware-overview), a 3.97" magnetic e-paper note taker. The first firmware shows a Pokémon that changes with the room temperature.
+Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/sticky/docs/en/device-guide/hardware-overview), a 3.97" magnetic e-paper note taker. It hangs by the front door and shows two boys what to wear outside, and draws pictures on request. [docs/spec.md](docs/spec.md) is the contract.
 
 ## Hardware
 
@@ -8,7 +8,7 @@ Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/st
 |---|---|
 | SoC | ESP32-S3R8: dual-core LX7 at 240 MHz, Wi-Fi 4 (2.4 GHz), BLE 5.0 |
 | Memory | 32 MB QSPI flash, 8 MB octal PSRAM |
-| Screen | 3.97" e-paper, 800×480, 235 ppi, black/white plus 4-level grayscale, partial refresh. The controller is an SSD1677 (v1 boards) or SSD2677 (v2 boards). |
+| Screen | 3.97" e-paper, 800×480, 235 ppi, black/white plus 4-level grayscale, partial refresh. The controller is an SSD1677 (v1 boards, this one) or SSD2677 (v2 boards); the firmware handles both. |
 | Touch | GT911 capacitive (I2C0: SDA 3, SCL 2) |
 | Temperature/humidity | Sensirion SHT40, I2C 0x44 |
 | IMU | LSM6DS3TR-C 6-axis, I2C 0x6A |
@@ -22,32 +22,26 @@ Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/st
 
 The SHT40, IMU, RTC and fuel gauge share I2C1 (SDA GPIO1, SCL GPIO0). The full pin map is in [docs/connecting.md](docs/connecting.md#pin-map).
 
-## Firmware: Pokémon thermometer
+## Firmware
 
-[firmware/pokemon-temp.yaml](firmware/pokemon-temp.yaml) is an ESPHome config. It reads the SHT40 every minute and redraws the screen when the temperature moves by 0.3 °C or more. The AI button forces a redraw.
+ESP-IDF C++ in [firmware/](firmware/), built on Seeed's open [ESP-IDF examples](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/main/examples/esp-idf) (see [firmware/components/README.md](firmware/components/README.md)).
 
-| Temperature | Pokémon |
-|---|---|
-| < 15 °C | Spheal |
-| 15–18 °C | Piplup |
-| 18–21 °C | Bulbasaur |
-| 21–24 °C | Pikachu |
-| 24–27 °C | Charmander |
-| ≥ 27 °C | Charizard |
+- **Weer** (default): a character dressed for the weather in Haarlem, the clothes to wear with their Dutch names, the time, the date, the temperature, and the weather now and later today (Open-Meteo, fetched every 30 minutes by day).
+- **Tekenen**: hold the AI button and say what to draw; the homelab's drawing service (`sticky-drawings` in the homelab repo) turns it into a coloring-book picture. The last 10 are kept on the device.
+- Touch the screen or press a button for the menu.
 
-It connects to whichever of `Meterkast` or `VinkMesh` is in range. If neither is, it opens a `Sticky Setup` access point where you can enter another network. Once on Wi-Fi, it serves a status page at http://sticky.local and takes updates over the air.
-
-The artwork is downloaded from [PokéAPI](https://github.com/PokeAPI/sprites) at build time and is not stored in this repo.
+It sleeps between screen updates; [docs/power.md](docs/power.md) has the schedule, the measurements and the battery budget. The pictures in [assets/](assets/) and the Nunito font are converted at build time; [docs/weer-layout.md](docs/weer-layout.md) is the layout.
 
 ## Quick start
 
 Secrets come from the rbw vault at build time and are never kept in the repo (see [docs/secrets.md](docs/secrets.md)).
 
 ```sh
+make idf        # once: install the pinned ESP-IDF (v5.4.5) in ~/.local/share/esp-idf
 make backup     # once: dump the factory flash to backups/
 make flash      # build and flash over USB
-make logs       # USB logs (or open http://sticky.local)
-make ota        # later updates over Wi-Fi
+make logs       # USB logs (opening the port resets the Sticky)
+make test       # unit tests of the logic, on the Mac
 ```
 
-To go back to stock, see [docs/firmware.md](docs/firmware.md).
+To test Tekenen against a drawing service on this Mac: `make flash DRAWINGS_URL=http://<mac-ip>:8787`. To go back to stock, see [docs/firmware.md](docs/firmware.md).

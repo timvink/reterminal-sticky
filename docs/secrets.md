@@ -1,13 +1,13 @@
 # Secrets
 
-The Wi-Fi passwords, the fallback access-point password and the OTA password live in the rbw vault, in the entry `file-backup:reterminal-sticky/firmware/secrets.yaml`. Its format is [firmware/secrets.example.yaml](../firmware/secrets.example.yaml).
+The firmware needs the passwords of the Wi-Fi networks `Meterkast` and `VinkMesh` and the drawing service's token. They live in the rbw vault, in the entry `file-backup:reterminal-sticky/firmware/secrets.yaml`. Its format is [firmware/secrets.example.yaml](../firmware/secrets.example.yaml).
 
-Every ESPHome make target (`compile`, `flash`, `ota`, `logs`) runs through [scripts/with-secrets.sh](../scripts/with-secrets.sh). The script:
+`make build` and `make flash` run the build through [scripts/with-secrets.sh](../scripts/with-secrets.sh). The script:
 
 1. checks the vault is unlocked (`rbw unlock` if not)
 2. restores `firmware/secrets.yaml` from the vault
-3. runs ESPHome
-4. deletes the file again, even if the build fails
+3. runs the build, where [firmware/gen/settings.py](../firmware/gen/settings.py) writes `build/firmware/gen/secrets.h` (never into the source tree)
+4. deletes `firmware/secrets.yaml` again, even if the build fails, and makes `build/` readable only by you
 
 ## Changing a secret
 
@@ -16,13 +16,13 @@ H=~/.local/share/chezmoi/agents/skills/vault/file-vault-sync.sh
 $H restore firmware/secrets.yaml
 $EDITOR firmware/secrets.yaml
 $H update firmware/secrets.yaml && rm firmware/secrets.yaml
-make ota
+make flash
 ```
 
 ## Where the secrets still end up
 
-The firmware must contain the Wi-Fi passwords, so they are in plain text:
+The firmware must contain them, so they are in plain text:
 
-- **In ESPHome's build output** under `firmware/.esphome/`: the generated `main.cpp`, the `.elf` and `.bin` images, and the validated-config cache. The wrapper makes that folder readable only by you. `make clean` deletes it.
+- **In the build output** under `build/`: the generated `secrets.h`, the `.elf` and `.bin` images. `make clean` deletes it.
 - **On the device's flash.** Flash encryption is off, so anyone with the Sticky and a USB cable can read them out.
 - **In a `make backup` dump** taken after flashing this firmware.
