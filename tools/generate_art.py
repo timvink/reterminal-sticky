@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+from io import BytesIO
 import json
 import os
 import sys
@@ -99,6 +100,12 @@ MASCOTS = {
         "black eyes with a white shine dot, a happy smile, short arms, sturdy round legs"
     ),
 }
+
+# Pokémon, for the family's private use. OpenAI's image filter refuses to draw them, so they use
+# the official artwork (PokeAPI, by number), converted to the panel's greys, without outfits:
+# assets/pokemon/<name>/default.png. The clothing icons say what to wear on their days.
+POKEMON = {"pikachu": 25, "bulbasaur": 1, "squirtle": 7}
+OFFICIAL_ART = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/{}.png"
 
 FUR = {"beer": "light grey", "konijn": "white", "dino": "light grey"}
 
@@ -391,6 +398,42 @@ def postprocess(raw: Image.Image, size: tuple[int, int], bottom: bool) -> Image.
     return Image.fromarray(arr, "LA")
 
 
+def official() -> None:
+    """Download each Pokémon's official artwork and convert it to assets/pokemon/<name>/default.png."""
+    for name, number in POKEMON.items():
+        raw = CACHE / "raw" / "official" / f"{name}.png"
+        if not raw.exists():
+            r = httpx2.get(OFFICIAL_ART.format(number), timeout=60, follow_redirects=True)
+            r.raise_for_status()
+            Image.open(BytesIO(r.content)).verify()  # it must be an image, nothing else
+            raw.parent.mkdir(parents=True, exist_ok=True)
+            raw.write_bytes(r.content)
+        out = ASSETS / "pokemon" / name / "default.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        dithered(Image.open(raw), (320, 400)).save(out, optimize=True)
+        print(f"wrote {out}")
+
+
+def dithered(raw: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Fit a shaded colour picture into size (bottom-aligned) and Floyd-Steinberg dither it to the
+    panel levels: smoother than snapping, which leaves blotches on soft shading."""
+    im = raw.convert("RGBA")
+    im = im.crop(im.getchannel("A").point(lambda a: 255 if a >= 128 else 0).getbbox())
+    w, h = size
+    scale = min((w - 8) / im.width, (h - 8) / im.height)
+    im = im.resize((round(im.width * scale), round(im.height * scale)), Image.Resampling.LANCZOS)
+    alpha = im.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
+    grey = Image.new("L", im.size, 255)
+    grey.paste(im.convert("L"), mask=alpha)
+    grey = grey.point(lambda v: max(0, min(255, int((v - 128) * 1.25 + 128))))  # a bit more contrast
+    pal = Image.new("P", (1, 1))
+    pal.putpalette([c for lv in (0, 85, 170, 255) for c in (lv, lv, lv)] + [0] * 756)
+    grey = grey.convert("RGB").quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG).convert("L")
+    canvas = Image.new("LA", size, (255, 0))
+    canvas.paste(Image.merge("LA", (grey, alpha)), ((w - im.width) // 2, h - 4 - im.height))
+    return canvas
+
+
 def process(chosen: list[Item]) -> None:
     for item in chosen:
         if not item.out:
@@ -641,7 +684,7 @@ def contact_sheet() -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["generate", "process", "preview", "check", "mockups", "list"])
+    p.add_argument("command", choices=["generate", "process", "official", "preview", "check", "mockups", "list"])
     p.add_argument("--only", action="append", help="item key or prefix, e.g. mascot/beer/regen or weather (repeatable)")
     p.add_argument("--force", action="store_true", help="generate again even if the asset exists")
     args = p.parse_args()
@@ -652,6 +695,8 @@ def main() -> None:
             generate(chosen, all_items, args.only, args.force)
         case "process":
             process(chosen)
+        case "official":
+            official()
         case "preview":
             preview(chosen)
         case "check":
