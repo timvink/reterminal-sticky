@@ -11,7 +11,7 @@ On battery, hold the **AI button** (top) for about 3 s to power it on.
 
 The serial port appears as one of these:
 
-- `/dev/cu.usbmodem*`: macOS's built-in CDC-ACM driver
+- `/dev/cu.usbmodem*`: macOS's built-in CDC-ACM driver (seen on this device, no driver install needed)
 - `/dev/cu.wchusbserial*`: if WCH's CH34x driver is installed
 
 `make port` prints the one it finds. Override it with `make flash PORT=/dev/cu.xxx`.
@@ -20,15 +20,14 @@ The serial port appears as one of these:
 
 The [schematic](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/main/hardware/schematics) (sheet 8) shows the standard two-transistor auto-reset circuit: the CH343P's DTR# and RTS# drive CHIP_PU (reset) and GPIO0 (boot). This means esptool can put the ESP32-S3 into its ROM bootloader without you pressing any buttons. There is no BOOT button.
 
-`make info` checks that this works. It prints the flash chip ID and the security state, which should show secure boot and flash encryption both disabled.
+This works on this device. Long reads at 921600 baud hit serial errors, so `make backup` reads in 512 KB chunks at 460800 with retries, and resumes if rerun with the same `OUT=`. `make info` checks the connection. It prints the flash chip ID and the security state, which should show secure boot and flash encryption both disabled.
 
 ## Wi-Fi
 
 After the first USB flash, the device joins `Meterkast` or `VinkMesh` and is reachable as `sticky.local`:
 
-- http://sticky.local: live temperature and humidity, plus logs
+- http://sticky.local: live temperature and humidity, plus logs (`make logs` reads them over USB)
 - `make ota`: flash over Wi-Fi
-- `make logs`: logs over Wi-Fi when no USB port is found
 
 With no known network in range, it opens the access point `Sticky Setup`. The password is `fallback_ap_password` in the vault (see [secrets.md](secrets.md)). Join it and enter new Wi-Fi credentials in the page that opens.
 

@@ -35,8 +35,9 @@ flash: port
 ota:
 	$(ESPHOME) run $(CONFIG) --device sticky.local
 
-logs:
-	$(ESPHOME) logs $(CONFIG) --device $(or $(PORT),sticky.local)
+# Over USB. Without USB, http://sticky.local shows the logs.
+logs: port
+	$(ESPHOME) logs $(CONFIG) --device $(PORT)
 
 # The build output embeds the Wi-Fi passwords; this removes it (the next build is a full rebuild).
 clean:

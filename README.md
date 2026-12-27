@@ -46,7 +46,7 @@ Secrets come from the rbw vault at build time and are never kept in the repo (se
 ```sh
 make backup     # once: dump the factory flash to backups/
 make flash      # build and flash over USB
-make logs       # serial or Wi-Fi logs
+make logs       # USB logs (or open http://sticky.local)
 make ota        # later updates over Wi-Fi
 ```
 
