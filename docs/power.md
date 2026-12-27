@@ -50,4 +50,4 @@ Estimated, per day; the hourly battery history replaces this with measurements.
 | Using it: menu, Tekenen, a few drawings | a few times | ~5 mAh |
 | **Total** | | **~18–22 mAh** |
 
-That is about a month on a full charge (750 mAh, 90 % usable), twice the target. Keeping the touch rail on in sleep would add the GT911's current around the clock: at 2–3 mA (its green mode, from datasheets) that is 50–70 mAh a day and less than two weeks, which is why touch wakes only once the measurement says it is cheap.
+That is about a month on a full charge (750 mAh, 90 % usable), twice the target. Keeping the touch rail on in sleep would add the GT911's current around the clock: at 2–3 mA, a typical figure for a scanning touch controller (not measured yet), that is 50–70 mAh a day and less than two weeks, which is why touch wakes only once the measurement says it is cheap.
