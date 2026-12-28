@@ -12,8 +12,8 @@ import re
 import sys
 from pathlib import Path
 
-# The networks the Sticky joins, in order of preference, and the secret holding each password.
-NETWORKS = [("Meterkast", "wifi_meterkast_password"), ("VinkMesh", "wifi_vinkmesh_password")]
+# The networks the Sticky joins, and the secret holding each password.
+NETWORKS = [("VinkMesh", "wifi_vinkmesh_password")]
 
 
 def c_string(value: str) -> str:

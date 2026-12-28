@@ -1,6 +1,6 @@
 # Secrets
 
-The firmware needs the passwords of the Wi-Fi networks `Meterkast` and `VinkMesh` and the drawing service's token. They live in the rbw vault, in the entry `file-backup:reterminal-sticky/firmware/secrets.yaml`. Its format is [firmware/secrets.example.yaml](../firmware/secrets.example.yaml).
+The firmware needs the password of the Wi-Fi network `VinkMesh` and the drawing service's token. They live in the rbw vault, in the entry `file-backup:reterminal-sticky/firmware/secrets.yaml`. Its format is [firmware/secrets.example.yaml](../firmware/secrets.example.yaml).
 
 `make build` and `make flash` run the build through [scripts/with-secrets.sh](../scripts/with-secrets.sh). The script:
 
