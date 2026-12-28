@@ -78,7 +78,7 @@ Base URL `https://sticky.home.timvink.nl` (Caddy, LAN and NetBird only, valid Le
 | `GET /api/drawings/{id}.png` | → the drawing (`409 not_ready` while pending, `422 {"error": "<code>"}` if it failed): **800×480 PNG, 8-bit grayscale, only the levels 0/85/170/255**, dithered. For people. |
 | `GET /api/drawings/{id}.raw` | → the same frame for the device (409 and 422 as for `.png`): 96,000 bytes, 2 bits per pixel, rows top to bottom, 4 pixels per byte with the leftmost in the most significant bits, 0 = black … 3 = white. |
 
-The service transcribes Dutch speech (OpenAI), keeps it child-safe (moderation plus a strict system prompt), generates a simple, bold, black-and-white coloring-book-style drawing with no text (OpenAI image model, landscape), and converts it to the PNG above. It keeps the last 10 drawings on disk.
+The service transcribes Dutch speech (OpenAI), keeps it child-safe (moderation plus a system prompt; silly toilet humour is fine), generates a loose, simple black-and-white cartoon with no text (OpenAI image model, landscape), and converts it to the PNG above. It keeps the last 10 drawings on disk.
 
 ## Display constraints
 
