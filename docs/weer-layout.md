@@ -1,4 +1,4 @@
-# Screen layouts (Weer, menu, Tekenen)
+# Screen layouts (Weer, menu, Agenda, Tekenen)
 
 The contract between the art (`tools/generate_art.py`, `assets/`) and the firmware. All coordinates are in pixels on the 800×480 landscape frame, origin top left, rectangles as `x, y, w, h`. Mockups rendered from the real assets: `docs/mockups/`.
 
@@ -25,9 +25,10 @@ One family: **Nunito** (SIL Open Font License 1.1), variable font `ofl/nunito/Nu
 | Date | ExtraBold (800) | 36 |
 | "nu" / "straks" | ExtraBold (800) | 26 |
 | Clothing labels | ExtraBold (800) | 22 |
-| Menu tile labels | Black (900) | 64 |
-| Tekenen messages | ExtraBold (800) | 40 |
-| Tekenen counter "3/10", prompt line | Bold (700) | 28 |
+| Menu tile labels | Black (900) | 48 |
+| Agenda day; the date in place of a hidden clock | Black (900) | 64 |
+| Tekenen messages; Agenda titles (1–2 events) | ExtraBold (800) | 40 |
+| Tekenen counter "3/10", prompt line; Agenda titles (3–4 events) | Bold (700) | 28 |
 
 Text is always black (0) on white and rasterised **1 bit per pixel** (a pixel is black when the glyph covers ≥ 50 % of it, e.g. FreeType mono rendering), so it looks the same on a full and a partial refresh. The mockups render text this way.
 
@@ -129,17 +130,38 @@ The mascot art always shows the full outfit: the `winterjas` and `sneeuw` mascot
 
 ## Menu
 
-Opened by a touch. Two tiles, side by side.
+Opened by a touch or a button. Three tiles, side by side; it opens with the active app's tile selected.
 
 | Element | Rect | Notes |
 |---|---|---|
-| Tile "Weer" | `40, 40, 340, 400` | rounded rectangle, radius 32, 6 px black border, white fill |
-| Tile "Tekenen" | `420, 40, 340, 400` | same |
-| Icon | tile `x + 70, y + 60`, 200×200 | `assets/ui/weer.png`, `assets/ui/tekenen.png` |
-| Label | centred in tile, baseline tile `y + 340` | Nunito Black 64: "Weer", "Tekenen" |
+| Tile "Weer" | `16, 40, 246, 400` | rounded rectangle, radius 32, 6 px black border, white fill |
+| Tile "Agenda" | `277, 40, 246, 400` | same |
+| Tile "Tekenen" | `538, 40, 246, 400` | same |
+| Icon | tile `x + 23, y + 60`, 200×200 | `assets/ui/weer.png`, `assets/ui/agenda.png`, `assets/ui/tekenen.png` |
+| Label | centred in tile, baseline tile `y + 340` | Nunito Black 48: "Weer", "Agenda", "Tekenen" ("Tekenen" is 193 px; at 64 px it would not fit) |
 | Selected tile (UP/DOWN) | same rect | border 14 px instead of 6 px |
 
 Touch targets are the whole tile rects.
+
+## Agenda
+
+The day shown above (today unless a day was picked), the week strip below. Without an agenda covering today: the message layout of Tekenen with `assets/ui/agenda.png` and "Nog geen agenda".
+
+| Element | Rect | Notes |
+|---|---|---|
+| Day | baseline `24, 72` | Nunito Black 64: "Vandaag", "Morgen", "Gisteren", else the day's name ("Donderdag") |
+| Date | right-aligned at x 776, baseline 68 | Nunito ExtraBold 36: "do 31 dec" |
+| 1–2 events | rows at y 96 and 196, 96 high | icon 96×96 at x 24 (`assets/agenda/<icon>.png`); from x 136, baseline row `y + 62`: the time ("14:15", ExtraBold 36) then the title (ExtraBold 40), cut with "…" at x 776 |
+| 3–4 events | a 2×2 grid: cells at x 24 / 412, y 96 / 196 | icon 96×96; from cell `x + 108`: the time (ExtraBold 22, baseline `y + 26`), then the title (Bold 28, at most two lines in 256 px, line height 32, first baseline `y + 56`, or `y + 42` without a time) |
+| No events | centred, baseline 214 | ExtraBold 40: "Niks op de agenda" |
+| Rule | `0, 298, 800, 3` | black |
+| Week strip | 7 columns of 103 px from x 40, from y 306 | the week (Monday–Sunday) of the day shown |
+| Column label | centred, baseline 337 | ExtraBold 22: "ma 28". Today: white on a black box (`x + 10, 314, 83, 30`); days before today in dark grey |
+| Column icons | 48×48, 2×2 at column centre `−50 / +2`, y 352 / 404; one alone in its row centred (`−24`) | `assets/agenda_klein/<icon>.png`, the day's events in order |
+| Day shown | `x + 2, 306, 99, 170` | rounded frame, radius 12, 4 px black |
+| Arrow | right: tip at `792, 392`; left: tip at `8, 392` | a black triangle 24 wide, 48 high: to next week (on this week) or back (on next week) |
+
+Touch targets: a tap at y ≥ 298 picks the column's day, or the other week left of x 40 or right of x 761; a tap above the strip opens the menu.
 
 ## Tekenen
 

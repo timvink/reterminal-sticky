@@ -8,7 +8,9 @@
 
 namespace ui {
 
-enum class View : uint8_t { Weer, Menu, Tekenen };
+// The apps, in menu order, then the menu.
+enum class View : uint8_t { Weer, Agenda, Tekenen, Menu };
+constexpr int kAppCount = 3;
 
 // What Tekenen shows instead of a drawing. Intro: the microphone screen it opens on.
 enum class Note : uint8_t { None, Intro, Listening, Working, NotUnderstood, Refused, Failed, Offline, Busy };
@@ -31,7 +33,10 @@ struct Screen {
   uint8_t month, day, weekday;  // 1-12, 1-31 (0: date unknown, not shown), 0 = Sunday
   int8_t hour, minute;          // hour < 0: the clock is hidden
   // Menu
-  uint8_t selected;  // 0 Weer, 1 Tekenen
+  uint8_t selected;  // the tile: a View below kAppCount
+  // Agenda (also uses the date above)
+  int8_t agenda_day;      // the day shown, relative to today
+  uint32_t agenda_stamp;  // changes with the agenda's content, so new data gets a full refresh
   // Tekenen
   Note note;
   uint8_t drawing;  // 0 = newest
@@ -43,5 +48,10 @@ void render(const Screen &s, sticky::Canvas &c);
 
 // The menu tile at a touch point, or -1.
 int menu_tile_at(int x, int y);
+
+// Agenda: a tap on the week strip picks a day or the other week; returns false for a tap elsewhere.
+bool agenda_tap(Screen &s, int x, int y);
+// Agenda: the day before (-1) or after (+1), within the agenda's two weeks.
+void agenda_step(Screen &s, int days);
 
 }  // namespace ui

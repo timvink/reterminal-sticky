@@ -1,8 +1,10 @@
-// The last 10 drawings in the "drawings" flash partition, so they can be browsed without Wi-Fi.
+// What is kept in flash: the last 10 drawings in the "drawings" partition, so they can be browsed without Wi-Fi, and
+// the last good agenda in NVS, so it shows when the homelab can't be reached.
 #pragma once
 
 #include <cstdint>
 
+#include "agenda.h"
 #include "esp_err.h"
 
 namespace store {
@@ -23,5 +25,10 @@ bool load(int i, uint8_t *frame);
 bool has(const char *id);
 // Stores a drawing as the newest, over the oldest slot.
 esp_err_t add(const char *id, const char *prompt, const uint8_t *frame);
+
+// The last agenda saved, or nullptr if there is none.
+const sticky::Agenda *agenda();
+// Saves it unless it is the same as the one kept. Returns whether it changed.
+bool save_agenda(const sticky::Agenda &a);
 
 }  // namespace store

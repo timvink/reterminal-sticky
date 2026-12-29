@@ -26,8 +26,16 @@ bool weather_hours(Moment m);
 // minutes_since_weather < 0 means never fetched.
 bool weather_due(Moment now, int minutes_since_weather);
 
-// Minutes from `now` (the start of the current minute) to the next minute at which the screen must change, 1 ... 1440:
-// a clock update (also the one that hides the clock), midnight (the date), or a weather fetch.
-int minutes_to_next_wake(Moment now, int minutes_since_weather);
+// Whether the agenda should be fetched now: every half hour in the weather's hours, or later in the half hour if that
+// was missed, unless the last fetch was under 15 minutes before it (Agenda was just opened). < 0: never fetched.
+bool agenda_due(Moment now, int minutes_since_agenda);
+
+// The app the screen shows while the Sticky sleeps.
+enum class App { Weer, Agenda, Tekenen };
+
+// Minutes from `now` (the start of the current minute) to the next minute at which the screen must change, 1 ... 1440.
+// Weer: a clock update (also the one that hides the clock), midnight (the date), or a weather fetch. Agenda: midnight
+// (today moves) or an agenda fetch. Tekenen: nothing changes, so 1440. minutes_since_fetch is of that app's data.
+int minutes_to_next_wake(App app, Moment now, int minutes_since_fetch);
 
 }  // namespace sticky

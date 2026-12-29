@@ -198,6 +198,30 @@ UI = {
     "geen_verbinding": "a simple house with a big wifi signal symbol (three thick arcs and a "
     "dot) above its roof; the wifi symbol is crossed out by one very thick black X; all shapes "
     "large and bold",
+    "agenda": "a big wall calendar page with two rings on top, a grid of squares and one square "
+    "marked with a big star",
+}
+
+# Agenda event icons (the homelab's /api/agenda "icon" ids), in two sizes: the day's events and the week strip.
+AGENDA = {
+    "gym": "a happy child doing a big star jump, arms and legs spread wide, in gym clothes; one simple bold figure",
+    "zwemmen": "a child's head and arms swimming in big wavy water, with swimming goggles",
+    "verjaardag": "a birthday cake with three lit candles",
+    "kerst": "a Christmas tree with a big star on top and round baubles",
+    "pasen": "a big decorated Easter egg with zigzag and dot bands",
+    "koningsdag": "a big royal crown with round jewels",
+    "oud_en_nieuw": "a burst of fireworks: one big star-shaped explosion with sparkling rays",
+    "sinterklaas": "a tall bishop's mitre with a big cross on the front",
+    "vakantie": "a suitcase next to a beach umbrella",
+    "feest": "three big party balloons tied together with curly strings",
+    "hart": "a big heart",
+    "voetbal": "a classic football (soccer ball) with black pentagons",
+    "muziek": "two eighth notes joined by a beam",
+    "dokter": "a doctor's stethoscope",
+    "school": "a child's school backpack with two straps and a front pocket",
+    "logeren": "a pillow and a teddy bear in a small bed",
+    "uitje": "a small car with a round wheel at each end, side view",
+    "ster": "a big five-pointed star",
 }
 
 
@@ -213,6 +237,8 @@ class Item:
     prompt: str
     ref: str | None = None  # key of the item whose raw image is the reference
     bottom: bool = False  # bottom-align instead of centre
+    raw_key: str | None = None  # another item's raw image, processed to this size instead of generated
+
 
     @property
     def raw(self) -> Path:
@@ -220,7 +246,7 @@ class Item:
         # regenerated base would no longer match the outfits made from the old one.
         if self.key.startswith("base/"):
             return BASES / f"{self.key.removeprefix('base/')}.png"
-        return CACHE / "raw" / f"{self.key}.png"
+        return CACHE / "raw" / f"{self.raw_key or self.key}.png"
 
 
 def items() -> dict[str, Item]:
@@ -273,6 +299,10 @@ def items() -> dict[str, Item]:
                     f"{ICON_STYLE}\n\nIcon: {what}.",
                 )
             )
+    for name, what in AGENDA.items():
+        add(Item(f"agenda/{name}", ASSETS / "agenda" / f"{name}.png", (96, 96), "1024x1024", f"{ICON_STYLE}\n\nIcon: {what}."))
+    for name in AGENDA:  # the week strip: the same picture, smaller
+        add(Item(f"agenda_klein/{name}", ASSETS / "agenda_klein" / f"{name}.png", (48, 48), "", "", raw_key=f"agenda/{name}"))
     return out
 
 
@@ -330,7 +360,7 @@ def generate(chosen: list[Item], all_items: dict[str, Item], only: list[str] | N
 
     A base image is made only when it is selected explicitly or an outfit to be made
     needs it and it is not cached; a new base won't match the outfits made earlier."""
-    todo = [i for i in chosen if i.out and (force or not i.out.exists())]
+    todo = [i for i in chosen if i.out and not i.raw_key and (force or not i.out.exists())]
     explicit = [i for i in chosen if not i.out and only and i.key in only]
     needed = {all_items[i.ref] for i in todo if i.ref and not all_items[i.ref].raw.exists()}
     bases = [b for b in all_items.values() if b in needed or (b in explicit and (force or not b.raw.exists()))]
@@ -351,6 +381,7 @@ def generate(chosen: list[Item], all_items: dict[str, Item], only: list[str] | N
             item.raw.parent.mkdir(parents=True, exist_ok=True)
             item.raw.write_bytes(png)
             made.append(item)
+    made += [i for i in chosen if i.raw_key and i.raw.exists() and (force or not i.out.exists() or all_items[i.raw_key] in made)]
     process(made)
 
 
@@ -621,10 +652,10 @@ def weer_screen(
 def menu_screen(selected: int) -> Image.Image:
     frame = Image.new("L", (800, 480), 255)
     d = draw(frame)
-    for n, (x, icon, label) in enumerate(((40, "weer", "Weer"), (420, "tekenen", "Tekenen"))):
-        d.rounded_rectangle((x, 40, x + 339, 439), radius=32, outline=0, width=14 if n == selected else 6)
-        paste(frame, asset("ui", f"{icon}.png"), (x + 70, 100))
-        text_centred(d, x + 170, 380, label, font(64, 900))
+    for n, (x, icon, label) in enumerate(((16, "weer", "Weer"), (277, "agenda", "Agenda"), (538, "tekenen", "Tekenen"))):
+        d.rounded_rectangle((x, 40, x + 245, 439), radius=32, outline=0, width=14 if n == selected else 6)
+        paste(frame, asset("ui", f"{icon}.png"), (x + 23, 100))
+        text_centred(d, x + 123, 380, label, font(48, 900))
     return frame
 
 
@@ -668,6 +699,13 @@ def mockups() -> None:
         "tekenen-mag-niet": message_screen("mag_niet", "Dat mag ik niet tekenen, probeer iets anders"),
         "tekenen-geen-verbinding": message_screen("geen_verbinding", "Tekenen werkt alleen thuis"),
     }
+    # The Agenda's screens come from the firmware itself (make preview), not from a second copy of its layout.
+    preview = REPO / "build" / "preview"
+    for name in ("agenda-vol", "agenda-volgende-week"):
+        if (preview / f"{name}.bmp").exists():
+            screens[name] = Image.open(preview / f"{name}.bmp").convert("L")
+        else:
+            print(f"skip {name}: run make preview first")
     for name, frame in screens.items():
         four_level(frame).save(MOCKUPS / f"{name}-4grey.png", optimize=True)
         bw(frame).convert("1").save(MOCKUPS / f"{name}-bw.png", optimize=True)

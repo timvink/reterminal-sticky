@@ -45,13 +45,24 @@ bool weather_due(Moment now, int minutes_since_weather) {
   return weather_hours(now) && (minutes_since_weather < 0 || minutes_since_weather - now.minute_of_day % 60 >= 30);
 }
 
-int minutes_to_next_wake(Moment now, int minutes_since_weather) {
+bool agenda_due(Moment now, int minutes_since_agenda) {
+  return weather_hours(now) && (minutes_since_agenda < 0 || minutes_since_agenda - now.minute_of_day % 30 >= 15);
+}
+
+int minutes_to_next_wake(App app, Moment now, int minutes_since_fetch) {
+  if (app == App::Tekenen) return 1440;
   for (int k = 1; k < 1440; k++) {
     const Moment t = add_minutes(now, k);
+    const int since = minutes_since_fetch < 0 ? -1 : minutes_since_fetch + k;
+    if (t.minute_of_day == 0) return k;
+    if (app == App::Agenda) {
+      if (agenda_due(t, since)) return k;
+      continue;
+    }
     const int interval = clock_interval(t);
     const bool was_shown = clock_shown(add_minutes(now, k - 1));
     if ((interval > 0 && (t.minute_of_day % interval == 0 || !was_shown)) || (interval == 0 && was_shown) ||
-        t.minute_of_day == 0 || weather_due(t, minutes_since_weather < 0 ? -1 : minutes_since_weather + k))
+        weather_due(t, since))
       return k;
   }
   return 1440;

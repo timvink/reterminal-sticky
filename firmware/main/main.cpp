@@ -1,4 +1,4 @@
-// The Sticky's apps (docs/spec.md): Weer, the menu and Tekenen, and when to sleep (docs/power.md).
+// The Sticky's apps (docs/spec.md): Weer, Agenda, Tekenen and the menu, and when to sleep (docs/power.md).
 //
 // Between events the chip is in deep sleep. What the panel shows is kept in RTC memory as a ui::Screen, so each wake
 // can draw that frame again and refresh only what changed. On USB power it stays awake.
@@ -15,6 +15,7 @@
 #include "config.h"
 #include "display.h"
 #include "drawings.h"
+#include "agenda.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -38,9 +39,10 @@ namespace {
 
 constexpr char kTag[] = "sticky";
 constexpr int64_t kSecond = 1000000;
-constexpr int kMenuTimeoutS = 60;
-constexpr int kTekenenTimeoutS = 300;
-constexpr int kAwakeAfterInputS = 20;  // on battery, Weer stays awake this long after the last input
+constexpr int kMenuTimeoutS = 60;      // then back to the active app
+constexpr int kWeerAwakeS = 20;        // on battery, each app stays awake this long after the last input
+constexpr int kAgendaAwakeS = 60;
+constexpr int kTekenenAwakeS = 300;
 constexpr int kMaxPartials = 30;        // then a full refresh, against ghosting
 constexpr int kPollMs = 20;
 constexpr int kDebounceMs = 30;
@@ -52,9 +54,12 @@ struct Saved {
   ui::Screen shown;          // what the panel shows
   bool shown_valid;          // false after a cold boot: unknown, so the next refresh is a full one
   uint16_t partials;         // partial refreshes since the last full one
+  ui::View app;              // the active app: what the screen shows while it sleeps
   int64_t last_fetch;        // unix time of the last weather fetch attempt, 0 = never
   int64_t weather_time;      // of the last good one
   ui::Weather weather;       // from the last good fetch
+  int64_t agenda_fetch;      // unix time of the last agenda fetch attempt, 0 = never
+  uint32_t agenda_stamp;     // counts changes of the stored agenda
   int64_t wake_at_us;        // unix time the timer should wake it, 0 = none
 };
 RTC_DATA_ATTR Saved s;
@@ -77,8 +82,8 @@ sticky::Moment moment(const std::tm &lt) { return {lt.tm_wday, lt.tm_hour * 60 +
 // Seconds east of UTC at t.
 int utc_offset(std::time_t t) { return int(utc_seconds(local(t)) - t); }
 
-// Whole minutes on the clock since the last fetch, so a fetch at 07:30:05 is due again at 08:00:00.
-int minutes_since_fetch(std::time_t t) { return s.last_fetch == 0 ? -1 : int(t / 60 - s.last_fetch / 60); }
+// Whole minutes on the clock since a fetch (0 = never: -1), so a fetch at 07:30:05 is due again at 08:00:00.
+int minutes_since(int64_t fetch, std::time_t t) { return fetch == 0 ? -1 : int(t / 60 - fetch / 60); }
 
 // The time from the PCF8563, which keeps time through deep sleep far better than the chip's RC oscillator.
 void load_time() {
@@ -125,16 +130,51 @@ void fetch_weather() {
   net::release(r);
 }
 
+// --- Agenda ----------------------------------------------------------------------------------------------------
+
+void fetch_agenda() {
+  s.agenda_fetch = now();
+  if (!net::connect()) return;
+  if (net::sync_time()) {
+    s_time_ok = true;
+    s.agenda_fetch = now();
+  }
+  char url[256];
+  snprintf(url, sizeof url, "%s/api/agenda", config::kDrawingsUrl);
+  net::Response r = net::request("GET", url, secrets::kDrawingsToken, nullptr, nullptr, 0, 16384);
+  net::disconnect();
+  static sticky::Agenda a;  // 3 KB: not on the stack
+  if (r.status == 200 && sticky::parse_agenda(reinterpret_cast<const char *>(r.body), r.len, a)) {
+    const bool changed = store::save_agenda(a);
+    if (changed) ++s.agenda_stamp;
+    ESP_LOGI(kTag, "Agenda from day %ld%s", long(a.start), changed ? "" : ", unchanged");
+  } else {
+    ESP_LOGW(kTag, "Agenda fetch failed (%d)", r.status);
+  }
+  net::release(r);
+}
+
 // --- Screen ----------------------------------------------------------------------------------------------------
 
-// The Weer fields that follow the clock. The clock shows while awake, and while asleep only in its hours.
-void follow_clock(ui::Screen &w, bool awake) {
-  const std::time_t t = now();
-  const std::tm lt = local(t);
+void follow_date(ui::Screen &w, const std::tm &lt) {
   w.year = int16_t(lt.tm_year + 1900);
   w.month = uint8_t(lt.tm_mon + 1);
   w.day = uint8_t(s_time_ok ? lt.tm_mday : 0);  // 0: no date either
   w.weekday = uint8_t(lt.tm_wday);
+}
+
+// The fields that follow the clock and the fetched data. Weer: the clock shows while awake, and while asleep only in
+// its hours. Agenda: today and the agenda's version.
+void follow(ui::Screen &w, bool awake) {
+  const std::time_t t = now();
+  const std::tm lt = local(t);
+  if (w.view == ui::View::Agenda) {
+    follow_date(w, lt);
+    w.agenda_stamp = s.agenda_stamp;
+    return;
+  }
+  if (w.view != ui::View::Weer) return;
+  follow_date(w, lt);
   const bool clock = s_time_ok && (awake || sticky::clock_shown(moment(lt)));
   w.hour = int8_t(clock ? lt.tm_hour : -1);
   w.minute = int8_t(clock ? lt.tm_min : 0);
@@ -143,14 +183,17 @@ void follow_clock(ui::Screen &w, bool awake) {
   if (t - s.weather_time > kWeatherMaxAgeS) w.weather.valid = false;
 }
 
-// A full (grey) refresh when the picture changes: another view, new weather or character, a drawing.
-// A full refresh (1.5 s) clears the faint trace partial ones leave, but is too slow for opening the menu or Tekenen's
-// notes; Weer and the drawings get one, which also cleans up after the menu.
+// A full (grey) refresh when the picture changes: another app, new weather or character, a changed agenda or a new
+// day on it, a drawing. A full refresh (1.5 s) clears the faint trace partial ones leave, but is too slow for opening
+// the menu, Tekenen's notes or picking a day in the Agenda; opening an app gets one, which also cleans up after the
+// menu.
 bool needs_full(const ui::Screen &from, const ui::Screen &to) {
   if (from.view != to.view) return to.view != ui::View::Menu && !(to.view == ui::View::Tekenen && to.note != ui::Note::None);
   switch (to.view) {
     case ui::View::Weer:
       return memcmp(&from.weather, &to.weather, sizeof to.weather) != 0 || from.character != to.character;
+    case ui::View::Agenda:
+      return from.agenda_stamp != to.agenda_stamp || from.day != to.day;
     case ui::View::Tekenen:
       return to.note == ui::Note::None && (from.note != ui::Note::None || from.drawing != to.drawing);
     case ui::View::Menu: break;
@@ -292,6 +335,32 @@ void open_tekenen(ui::Screen &w) {
   w.note = ui::Note::Intro;
 }
 
+// Opens an app from the menu; it stays the active app until another is chosen.
+void open_app(ui::Screen &w, ui::View app) {
+  s.app = app;
+  if (app == ui::View::Tekenen) {
+    open_tekenen(w);
+    return;
+  }
+  w.view = app;
+  w.agenda_day = 0;
+}
+
+void open_menu(ui::Screen &w) {
+  w.view = ui::View::Menu;
+  w.selected = uint8_t(s.app);
+}
+
+// Back to the active app from the menu, as it was; the Agenda back to today.
+void back_to_app(ui::Screen &w) {
+  w.view = s.app;
+  w.agenda_day = 0;
+}
+
+int awake_seconds(ui::View v) {
+  return v == ui::View::Agenda ? kAgendaAwakeS : v == ui::View::Tekenen ? kTekenenAwakeS : kWeerAwakeS;
+}
+
 // --- Battery history -------------------------------------------------------------------------------------------
 
 // Once an hour on battery the gauge's figures go into NVS, so `make logs` after a day on battery shows the real
@@ -342,12 +411,17 @@ void print_battery_history() {
 
 [[noreturn]] void sleep_until_next_wake() {
   ui::Screen want = s.shown;
-  want.view = ui::View::Weer;
-  follow_clock(want, false);  // hides the clock outside its hours
+  back_to_app(want);
+  if (want.view == ui::View::Tekenen && want.note != ui::Note::None) want.note = ui::Note::Intro;  // a drawing stays
+  follow(want, false);  // hides the clock outside its hours
   present(want);
   const std::time_t t = now();
   std::tm target = local(t);
-  const int k = sticky::minutes_to_next_wake(moment(target), minutes_since_fetch(t));
+  const sticky::App app = s.app == ui::View::Agenda ? sticky::App::Agenda
+                          : s.app == ui::View::Tekenen ? sticky::App::Tekenen
+                                                       : sticky::App::Weer;
+  const int k = sticky::minutes_to_next_wake(app, moment(target),
+                                             minutes_since(app == sticky::App::Agenda ? s.agenda_fetch : s.last_fetch, t));
   target.tm_sec = 0;
   target.tm_min += k;
   target.tm_isdst = -1;
@@ -388,41 +462,54 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
   if (interactive && touch::init() != ESP_OK) ESP_LOGW(kTag, "No touch");
   Buttons buttons;
   ui::Screen want = s.shown_valid ? s.shown : ui::Screen{};
-  if (by_user) {
-    want.view = ui::View::Menu;  // any button (or touch) opens the menu
-    want.selected = 0;
-  }
-  if (want.view == ui::View::Weer) follow_clock(want, interactive);
+  if (by_user) open_menu(want);  // any button opens the menu
+  follow(want, interactive);
   if (cold) present(want, true);  // something on the screen at once; the weather follows
 
-  int64_t last_input = by_user ? esp_timer_get_time() : -kAwakeAfterInputS * kSecond;
+  // A timer wake or a cold boot counts as long idle, so it sleeps again as soon as the screen is done.
+  int64_t last_input = by_user ? esp_timer_get_time() : -3600 * kSecond;
+  ui::View last_view = want.view;
   int64_t recording_since = 0;
   int last_minute = -1;
   for (;;) {
     const std::time_t t = now();
     const std::tm lt = local(t);
     const int64_t idle_s = (esp_timer_get_time() - last_input) / kSecond;
-    // Timeouts back to Weer.
-    if ((want.view == ui::View::Menu && idle_s >= kMenuTimeoutS) ||
-        (want.view == ui::View::Tekenen && recording_since == 0 && idle_s >= kTekenenTimeoutS))
-      want.view = ui::View::Weer;
-    // Once a minute (and at once): the weather, when due.
+    // The menu times out back to the active app; the Agenda back to today.
+    if (want.view == ui::View::Menu && idle_s >= kMenuTimeoutS) back_to_app(want);
+    if (want.view == ui::View::Agenda && idle_s >= kAgendaAwakeS) want.agenda_day = 0;
+    // Once a minute, and when an app opens: the active app's data, when due. Only that app's: the others fetch when
+    // they are opened.
     bool fetched = false;
-    if (lt.tm_min != last_minute) {
+    if (lt.tm_min != last_minute || want.view != last_view) {
+      const bool opened = want.view != last_view;
       last_minute = lt.tm_min;
-      const int since = minutes_since_fetch(t);
-      const bool missing = !s.weather.valid && (since < 0 || since >= 10);  // e.g. after a cold boot at night
-      if (want.view == ui::View::Weer && (missing || sticky::weather_due(moment(lt), since))) {
-        fetch_weather();
-        fetched = true;
+      last_view = want.view;
+      if (opened) {  // what it has first, then what the fetch brings
+        follow(want, interactive || board::usb_powered());
+        present(want);
+      }
+      if (want.view == ui::View::Weer) {
+        const int since = minutes_since(s.last_fetch, t);
+        const bool missing = !s.weather.valid && (since < 0 || since >= 10);  // e.g. after a cold boot at night
+        if (missing || sticky::weather_due(moment(lt), since)) {
+          fetch_weather();
+          fetched = true;
+        }
+      } else if (want.view == ui::View::Agenda) {
+        const int since = minutes_since(s.agenda_fetch, t);
+        const bool missing = store::agenda() == nullptr && (since < 0 || since >= 10);
+        if (missing || (opened && (since < 0 || since >= 30)) || sticky::agenda_due(moment(lt), since))
+          fetch_agenda();
       }
       float c;
       if (sensors::room_temperature(c)) display::set_temperature(c);
     }
-    if (want.view == ui::View::Weer) follow_clock(want, interactive || board::usb_powered());
-    present(want, fetched);  // a fetch also clears the ghosting of the minute updates
+    follow(want, interactive || board::usb_powered());
+    present(want, fetched);  // a weather fetch also clears the ghosting of the minute updates
 
-    if (!board::usb_powered() && want.view == ui::View::Weer && idle_s >= kAwakeAfterInputS) {
+    if (!board::usb_powered() && want.view != ui::View::Menu && recording_since == 0 &&
+        idle_s >= awake_seconds(want.view)) {
       sensors::Battery b;
       if (sensors::battery(b)) {
         ESP_LOGI(kTag, "Battery %d %%, %d mV, %.1f mA", b.state_of_charge, b.millivolts, b.current_ma);
@@ -468,32 +555,28 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
         continue;
       }
       last_input = esp_timer_get_time();
-      if (in.kind == Input::Tap) {  // a touch opens the menu; in the menu it opens a tile
-        const int tile = want.view == ui::View::Menu ? ui::menu_tile_at(in.x, in.y) : -1;
-        if (tile == 0) {
-          want.view = ui::View::Weer;
-        } else if (tile == 1) {
-          open_tekenen(want);
-        } else if (want.view != ui::View::Menu) {
-          want.view = ui::View::Menu;
-          want.selected = 0;
+      if (in.kind == Input::Tap) {  // a touch opens the menu; in the menu it opens a tile; the Agenda's week strip
+        if (want.view == ui::View::Menu) {
+          const int tile = ui::menu_tile_at(in.x, in.y);
+          if (tile >= 0) open_app(want, ui::View(tile));
+        } else if (want.view != ui::View::Agenda || !ui::agenda_tap(want, in.x, in.y)) {
+          open_menu(want);
         }
         break;
       }
       switch (want.view) {
         case ui::View::Weer:
-          if (in.kind == Input::Release) {
-            want.view = ui::View::Menu;
-            want.selected = 0;
-          }
+          if (in.kind == Input::Release) open_menu(want);
+          break;
+        case ui::View::Agenda:  // UP and DOWN go through the days, AI opens the menu
+          if (in.kind != Input::Release) break;
+          if (in.key == Key::Ai) open_menu(want);
+          else ui::agenda_step(want, in.key == Key::Down ? 1 : -1);
           break;
         case ui::View::Menu:
           if (in.kind != Input::Release) break;
-          if (in.key == Key::Ai) {
-            if (want.selected == 0) want.view = ui::View::Weer; else open_tekenen(want);
-          } else {
-            want.selected ^= 1;
-          }
+          if (in.key == Key::Ai) open_app(want, ui::View(want.selected));
+          else want.selected = uint8_t((want.selected + (in.key == Key::Down ? 1 : ui::kAppCount - 1)) % ui::kAppCount);
           break;
         case ui::View::Tekenen:
           if (in.key == Key::Ai && in.kind == Input::Press && mic::start()) {

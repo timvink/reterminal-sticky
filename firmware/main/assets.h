@@ -22,7 +22,7 @@ const sticky::Image *image(const char *name);
 const sticky::Image *character(int index, const char *outfit_id);
 
 namespace font {
-extern const sticky::Font clock, temperature, black64, message, date, bold28, label26, label22;
+extern const sticky::Font clock, temperature, black64, black48, message, date, bold28, label26, label22;
 }
 
 }  // namespace assets

@@ -37,12 +37,13 @@ TEXT = "".join(chr(c) for c in range(32, 127)) + "°…" + "".join(chr(c) for c 
 FONTS = {
     "clock": (128, 900, DIGITS + ":"),
     "temperature": (96, 900, DIGITS + "-°"),
-    "black64": (64, 900, TEXT),  # menu labels; the date in place of a hidden clock
+    "black64": (64, 900, TEXT),  # the date in place of a hidden clock; the Agenda's day
+    "black48": (48, 900, TEXT),  # menu labels
     "message": (40, 800, TEXT),
     "date": (36, 800, TEXT),
-    "bold28": (28, 700, TEXT),  # Tekenen counter and prompt
+    "bold28": (28, 700, TEXT),  # Tekenen counter and prompt; Agenda titles
     "label26": (26, 800, TEXT),  # "nu", "straks"
-    "label22": (22, 800, TEXT),  # clothing labels
+    "label22": (22, 800, TEXT),  # clothing labels; the Agenda's week strip
 }
 
 

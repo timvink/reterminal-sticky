@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "agenda.h"
+#include "civil.h"
 #include "gfx.h"
 #include "store.h"
 #include "ui.h"
@@ -28,9 +30,40 @@ bool load(int, uint8_t *frame) {
     }
   return true;
 }
+// The agenda from Monday 28 December 2026, as the homelab would send it.
+sticky::Agenda s_agenda;
+bool s_has_agenda = true;
+const sticky::Agenda *agenda() { return s_has_agenda ? &s_agenda : nullptr; }
 }  // namespace store
 
 namespace {
+
+void add_event(int day, const char *title, sticky::AgendaIcon icon, int minute = -1) {
+  sticky::AgendaDay &d = store::s_agenda.days[day];
+  sticky::AgendaEvent &e = d.events[d.count++];
+  snprintf(e.title, sizeof e.title, "%s", title);
+  e.icon = icon;
+  e.minute = int16_t(minute);
+}
+
+void fake_agenda() {
+  using I = sticky::AgendaIcon;
+  store::s_agenda.start = int32_t(days_from_civil(2026, 12, 28));
+  for (int i = 0; i < 7; ++i) add_event(i, "Kerstvakantie", I::Vakantie);
+  add_event(3, "Oudejaarsavond", I::OudEnNieuw);
+  add_event(4, "Nieuwjaarsdag", I::OudEnNieuw);
+  add_event(1, "Logeren bij opa en oma", I::Logeren);
+  add_event(1, "Tandarts", I::Dokter, 14 * 60 + 15);
+  add_event(1, "Voetbal Noam", I::Voetbal, 18 * 60 + 30);
+  for (int w = 7; w < 14; w += 7) {
+    add_event(w + 1, "Noam gym", I::Gym);
+    add_event(w + 1, "Adam gym", I::Gym);
+    add_event(w + 2, "Adam gym", I::Gym);
+    add_event(w + 3, "Noam gym", I::Gym);
+  }
+  add_event(9, "Zwemles Adam", I::Zwemmen, 16 * 60);
+}
+
 
 void write_bmp(const std::string &path, const uint8_t *frame, bool mono) {
   std::vector<uint8_t> grey(800 * 480);
@@ -105,11 +138,28 @@ int main(int argc, char **argv) {
   shots.push_back({"weer-zonder-klok", hidden});
   ui::Screen none = base;
   shots.push_back({"weer-geen-weer", none});
-  for (int i = 0; i < 2; ++i) {
+  const char *menus[] = {"menu-weer", "menu-agenda", "menu-tekenen"};
+  for (int i = 0; i < ui::kAppCount; ++i) {
     ui::Screen s = base;
     s.view = ui::View::Menu;
     s.selected = uint8_t(i);
-    shots.push_back({i ? "menu-tekenen" : "menu-weer", s});
+    shots.push_back({menus[i], s});
+  }
+  fake_agenda();
+  const struct { const char *name; int day; int offset; } agendas[] = {
+      {"agenda-vandaag", 28, 0},        // Monday: one event
+      {"agenda-vol", 29, 0},            // Tuesday: four
+      {"agenda-morgen", 28, 1},
+      {"agenda-volgende-week", 29, 8},  // Wednesday next week
+      {"agenda-leeg", 29, 12},          // nothing on that day
+  };
+  for (const auto &a : agendas) {
+    ui::Screen s = base;
+    s.view = ui::View::Agenda;
+    s.day = uint8_t(a.day);
+    s.hour = -1;
+    s.agenda_day = int8_t(a.offset);
+    shots.push_back({a.name, s});
   }
   const char *notes[] = {nullptr, "tekenen-leeg", "tekenen-luistert", "tekenen-bezig", "tekenen-niet-verstaan",
                          "tekenen-geweigerd", "tekenen-mislukt", "tekenen-geen-verbinding", "tekenen-druk"};
@@ -120,7 +170,11 @@ int main(int argc, char **argv) {
     s.drawing = 1;
     shots.push_back({i ? notes[i] : "tekenen-tekening", s});
   }
+  ui::Screen nothing = base;
+  nothing.view = ui::View::Agenda;
+  shots.push_back({"agenda-geen", nothing});
   for (const Shot &shot : shots) {
+    store::s_has_agenda = std::string(shot.name) != "agenda-geen";
     ui::render(shot.s, c);
     write_bmp(out + "/" + shot.name + ".bmp", frame, false);
     write_bmp(out + "/" + shot.name + "-bw.bmp", frame, true);

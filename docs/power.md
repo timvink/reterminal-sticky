@@ -37,7 +37,8 @@ Found in the schematic and not used: the PCF8563's interrupt (RTC_INTn) drives t
 - **Time** comes from the PCF8563 at every wake: the chip's own RC clock, which times deep sleep, drifts by up to a few seconds a minute. The firmware aims a second after the minute; a wake more than a second early (a fast RC clock, several seconds over an hour) sleeps again for the rest, a smaller one waits.
 - **Clock schedule** ([schedule.cpp](../firmware/components/logic/schedule.cpp)): every minute from 07:45 to 09:15 on all days; on the five-minute marks during the rest of its hours, weekdays 06:30–09:15 and 14:00–20:00, weekends 07:00–20:00. It wakes on the mark, so the time is exact when drawn. Outside those hours the date takes its place. Pressing a button shows the clock, every minute, while the Sticky is awake.
 - **Weather** every hour on the hour from 06:00 to 20:00 (Wi-Fi on for about 2.5 s, also setting the clock from SNTP), each followed by a grey full refresh, which also clears the trace of the partial updates.
-- **Wake sources**: the timer, and any button. A button opens the menu; touch works while awake (60 s in the menu, 5 minutes in Tekenen, 20 s on Weer after the last input).
+- **Per app**: only the active app is on the screen while it sleeps, so the timer follows that app ([schedule.cpp](../firmware/components/logic/schedule.cpp)). Weer: the clock and weather schedule above. Agenda: no clock; it wakes on the hour and the half hour from 06:00 to 20:30 to fetch the agenda (Wi-Fi as for the weather, a grey refresh only when it changed), and at midnight for the new day. Tekenen: nothing changes, so it sleeps for a day at a time. An app that isn't active fetches nothing; it fetches when it is opened.
+- **Wake sources**: the timer, and any button. A button opens the menu; touch works while awake (60 s in the menu, then the active app; asleep 20 s after the last input on Weer, 60 s on the Agenda, 5 minutes in Tekenen).
 - **Touch in sleep**: off. Touch-to-wake works, but the GT911 in normal mode adds 3–5 mA, 75–120 mAh a day, more than the whole budget. Gesture mode is cheaper but asserts INT on entry, so it can't wake the chip. Waking on touch needs INT idle when sleep starts (clear the GT911's status first), or the chip wakes at once; that code is in the spike.
 - **On USB** it stays awake, shows the clock all the time and responds at once.
 
@@ -52,5 +53,7 @@ Per day, from the measured times and currents where there are any; the hourly ba
 | Deep sleep floor (measured below 0.5 mA; about 0.1 mA by the datasheets of the chip, gauge, charger, RTC and regulators) | 24 h | ~2.4 mAh (at most 12) |
 | Using it: menu, Tekenen, a couple of drawings (about 1 mAh each: Wi-Fi on for the 15–20 s the service takes) | a few times | ~3 mAh |
 | **Total** | | **~9 mAh (at most ~19)** |
+
+With the **Agenda** as the active app instead: no clock wakes, 30 fetches a day (about 230 mA·s each without a grey refresh, more on the rare ones that change it) and one at midnight, about 2.1 mAh, so about 7.5 mAh a day in all. Tekenen as the active app costs little more than the floor.
 
 That is about ten weeks on a full charge (750 mAh, 90 % usable), and still five weeks if the floor were as high as the gauge can't rule out: well above the two-week target. The old schedule (every minute for 8.5–13 hours a day, weather every 30 minutes) came to about 15 mAh a day. The floor is the uncertain part, so the hourly battery history after a day on battery is the check.

@@ -1,6 +1,6 @@
 # reTerminal Sticky
 
-Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/sticky/docs/en/device-guide/hardware-overview), a 3.97" magnetic e-paper note taker. It hangs by the front door and shows two boys what to wear outside, and draws pictures on request. [docs/spec.md](docs/spec.md) is the contract.
+Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/sticky/docs/en/device-guide/hardware-overview), a 3.97" magnetic e-paper note taker. It hangs by the front door and shows two boys what to wear outside and what's on this week, and draws pictures on request. [docs/spec.md](docs/spec.md) is the contract.
 
 ## Screens
 
@@ -9,10 +9,12 @@ Custom firmware for the [Seeed reTerminal Sticky](https://www.seeedstudio.com/st
 | ![A bear in a t-shirt, 24°, sunny; t-shirt, shorts, sandals](docs/mockups/weer-zomer-4grey.png) | ![A dinosaur in a raincoat, 9°, rain; raincoat, boots](docs/mockups/weer-regen-4grey.png) |
 | **Weer: snow** | **Weer: a mild day** |
 | ![A bear in a snowsuit, -3°, snow; winter coat, hat, mittens, snow boots](docs/mockups/weer-sneeuw-4grey.png) | ![A bunny in a light jacket, 14°, sun; light jacket, shoes](docs/mockups/weer-dunne-jas-4grey.png) |
+| **Agenda: today** | **Agenda: next week** |
+| ![Today: holiday, a sleepover, the dentist at 14:15, football at 18:30; the week below](docs/mockups/agenda-vol-4grey.png) | ![Wednesday next week: gym and a swimming lesson](docs/mockups/agenda-volgende-week-4grey.png) |
 | **Menu** | **Tekenen** |
-| ![The menu: Weer and Tekenen](docs/mockups/menu-4grey.png) | ![A microphone: hold the button and say what to draw](docs/mockups/tekenen-leeg-4grey.png) |
+| ![The menu: Weer, Agenda and Tekenen](docs/mockups/menu-4grey.png) | ![A microphone: hold the button and say what to draw](docs/mockups/tekenen-leeg-4grey.png) |
 
-Rendered from the real assets by `uv run tools/generate_art.py mockups`; more in [docs/mockups/](docs/mockups/).
+Rendered from the real assets by `uv run tools/generate_art.py mockups` (the Agenda's from `make preview`); more in [docs/mockups/](docs/mockups/).
 
 ## Hardware
 
@@ -39,8 +41,9 @@ The SHT40, IMU, RTC and fuel gauge share I2C1 (SDA GPIO1, SCL GPIO0). The full p
 ESP-IDF C++ in [firmware/](firmware/), built on Seeed's open [ESP-IDF examples](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/main/examples/esp-idf) (see [firmware/components/README.md](firmware/components/README.md)).
 
 - **Weer** (default): a character dressed for the weather in Haarlem, the clothes to wear with their Dutch names, the time, the date, the temperature, and the weather now and later today (Open-Meteo, fetched every hour by day).
+- **Agenda**: the family calendar ("Familie" in Nextcloud), served by the same homelab service: today's events with an icon each, and the week at a glance; tap a day, or the arrow for next week. Fetched every half hour by day; the last one is kept on the device.
 - **Tekenen**: hold the AI button and say what to draw; the homelab's drawing service (`sticky-drawings` in the homelab repo) turns it into a black-and-white artwork in a bold style (linocut, ink brush, comic, ...). The last 10 are kept on the device.
-- Press a button for the menu. Touch works while it is awake; in deep sleep only the buttons wake it.
+- Press a button for the menu. The app chosen there stays on the screen, also while it sleeps. Touch works while it is awake; in deep sleep only the buttons wake it.
 
 It sleeps between screen updates; [docs/power.md](docs/power.md) has the schedule, the measurements and the battery budget. The pictures in [assets/](assets/) and the Nunito font are converted at build time; [docs/weer-layout.md](docs/weer-layout.md) is the layout. The official Pokémon artwork is not in the repo: `uv run tools/generate_art.py official` adds Pikachu, Bulbasaur and Squirtle to the rotation of a local build.
 

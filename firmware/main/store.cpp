@@ -6,6 +6,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_partition.h"
+#include "nvs.h"
 
 namespace store {
 namespace {
@@ -25,6 +26,8 @@ const esp_partition_t *s_part = nullptr;
 Header s_headers[kSlots];
 int s_order[kSlots];  // slot numbers, newest first
 int s_count = 0;
+sticky::Agenda s_agenda;
+bool s_has_agenda = false;
 
 void index() {
   s_count = 0;
@@ -47,7 +50,13 @@ esp_err_t init() {
   ESP_RETURN_ON_FALSE(s_part != nullptr && s_part->size >= kSlots * kSlotBytes, ESP_ERR_NOT_FOUND, kTag,
                       "no drawings partition");
   index();
-  ESP_LOGI(kTag, "%d drawings", s_count);
+  nvs_handle_t nvs;
+  size_t len = sizeof s_agenda;
+  if (nvs_open("agenda", NVS_READONLY, &nvs) == ESP_OK) {
+    s_has_agenda = nvs_get_blob(nvs, "last", &s_agenda, &len) == ESP_OK && len == sizeof s_agenda;
+    nvs_close(nvs);
+  }
+  ESP_LOGI(kTag, "%d drawings, %s agenda", s_count, s_has_agenda ? "an" : "no");
   return ESP_OK;
 }
 
@@ -88,6 +97,21 @@ esp_err_t add(const char *id, const char *prompt, const uint8_t *frame) {
   index();
   ESP_LOGI(kTag, "Stored %s in slot %d", id, slot);
   return ESP_OK;
+}
+
+const sticky::Agenda *agenda() { return s_has_agenda ? &s_agenda : nullptr; }
+
+bool save_agenda(const sticky::Agenda &a) {
+  if (s_has_agenda && memcmp(&a, &s_agenda, sizeof a) == 0) return false;
+  s_agenda = a;
+  s_has_agenda = true;
+  nvs_handle_t nvs;
+  if (nvs_open("agenda", NVS_READWRITE, &nvs) == ESP_OK) {
+    if (nvs_set_blob(nvs, "last", &a, sizeof a) != ESP_OK || nvs_commit(nvs) != ESP_OK)
+      ESP_LOGW(kTag, "Could not save the agenda");
+    nvs_close(nvs);
+  }
+  return true;
 }
 
 }  // namespace store
