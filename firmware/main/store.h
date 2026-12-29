@@ -28,7 +28,8 @@ esp_err_t add(const char *id, const char *prompt, const uint8_t *frame);
 
 // The last agenda saved, or nullptr if there is none.
 const sticky::Agenda *agenda();
-// Saves it unless it is the same as the one kept. Returns whether it changed.
+// Saves it unless it is the same as the one kept. Returns whether it changed: false also when it could not be saved,
+// and then the old one stays in use.
 bool save_agenda(const sticky::Agenda &a);
 
 }  // namespace store

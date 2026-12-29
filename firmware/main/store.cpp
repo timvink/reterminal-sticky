@@ -103,14 +103,17 @@ const sticky::Agenda *agenda() { return s_has_agenda ? &s_agenda : nullptr; }
 
 bool save_agenda(const sticky::Agenda &a) {
   if (s_has_agenda && memcmp(&a, &s_agenda, sizeof a) == 0) return false;
+  // Used only once saved: after deep sleep the agenda comes from NVS, and the frame on the panel must match it.
+  nvs_handle_t nvs;
+  if (nvs_open("agenda", NVS_READWRITE, &nvs) != ESP_OK) return false;
+  const bool saved = nvs_set_blob(nvs, "last", &a, sizeof a) == ESP_OK && nvs_commit(nvs) == ESP_OK;
+  nvs_close(nvs);
+  if (!saved) {
+    ESP_LOGW(kTag, "Could not save the agenda");
+    return false;
+  }
   s_agenda = a;
   s_has_agenda = true;
-  nvs_handle_t nvs;
-  if (nvs_open("agenda", NVS_READWRITE, &nvs) == ESP_OK) {
-    if (nvs_set_blob(nvs, "last", &a, sizeof a) != ESP_OK || nvs_commit(nvs) != ESP_OK)
-      ESP_LOGW(kTag, "Could not save the agenda");
-    nvs_close(nvs);
-  }
   return true;
 }
 

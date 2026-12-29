@@ -462,6 +462,7 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
   if (interactive && touch::init() != ESP_OK) ESP_LOGW(kTag, "No touch");
   Buttons buttons;
   ui::Screen want = s.shown_valid ? s.shown : ui::Screen{};
+  if (!s.shown_valid) want.view = s.app;  // after a failed refresh too: the app its wake was scheduled for
   if (by_user) open_menu(want);  // any button opens the menu
   follow(want, interactive);
   if (cold) present(want, true);  // something on the screen at once; the weather follows
@@ -491,7 +492,9 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
       }
       if (want.view == ui::View::Weer) {
         const int since = minutes_since(s.last_fetch, t);
-        const bool missing = !s.weather.valid && (since < 0 || since >= 10);  // e.g. after a cold boot at night
+        // None, or too old to show (another app was active): fetch now, also at night. Not more than every 10 min.
+        const bool stale = !s.weather.valid || t - s.weather_time > kWeatherMaxAgeS;
+        const bool missing = stale && (since < 0 || since >= 10);
         if (missing || sticky::weather_due(moment(lt), since)) {
           fetch_weather();
           fetched = true;
