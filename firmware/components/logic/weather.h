@@ -25,8 +25,8 @@ struct Hour {
 
 constexpr size_t kMaxHours = 12;
 
-// How far ahead "straks" and the clothes look: about a school morning, from leaving the house.
-constexpr int kAheadHours = 4;
+// How far ahead "straks" and the clothes look: about a school day, from leaving the house.
+constexpr int kAheadHours = 6;
 
 struct Weather {
   int64_t time;  // unix seconds of Open-Meteo's "current" block
