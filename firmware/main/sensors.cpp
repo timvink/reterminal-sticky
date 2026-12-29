@@ -13,7 +13,7 @@ namespace {
 
 constexpr char kTag[] = "sensors";
 constexpr int kTimeoutMs = 50;
-i2c_master_dev_handle_t s_sht40 = nullptr, s_gauge = nullptr, s_rtc = nullptr;
+i2c_master_dev_handle_t s_sht40 = nullptr, s_gauge = nullptr, s_rtc = nullptr, s_imu = nullptr;
 
 esp_err_t add(uint8_t address, i2c_master_dev_handle_t &out) {
   i2c_device_config_t c = {};
@@ -39,6 +39,30 @@ uint8_t crc8(const uint8_t *d, int n) {
   return crc;
 }
 
+bool imu_reg(uint8_t reg, uint8_t *out, size_t n) {
+  return s_imu && i2c_master_transmit_receive(s_imu, &reg, 1, out, n, kTimeoutMs) == ESP_OK;
+}
+
+// LSM6DS3TR-C: the accelerometer alone, in low-power mode at 26 Hz (some 10s of uA), with its 4D orientation
+// detection on INT1 (GPIO7): latched, active low, so it wakes the chip from deep sleep when the Sticky is turned.
+// Written at every boot: the IMU keeps its settings through deep sleep but not through a power cut.
+bool imu_setup() {
+  uint8_t who = 0;
+  if (!imu_reg(0x0F, &who, 1) || who != 0x6A) return false;
+  const uint8_t config[][2] = {
+      {0x11, 0x00},  // CTRL2_G: gyroscope off
+      {0x12, 0x64},  // CTRL3_C: BDU, INT active low (push-pull), address auto-increment
+      {0x15, 0x10},  // CTRL6_C: accelerometer high-performance mode off (low power)
+      {0x10, 0x20},  // CTRL1_XL: 26 Hz, +-2 g
+      {0x59, 0xC0},  // TAP_THS_6D: 4D (portrait/landscape only), 60 degree threshold
+      {0x58, 0x81},  // TAP_CFG: interrupts on, latched until D6D_SRC is read
+      {0x5E, 0x04},  // MD1_CFG: 6D/4D change on INT1
+  };
+  for (const auto &w : config)
+    if (i2c_master_transmit(s_imu, w, 2, kTimeoutMs) != ESP_OK) return false;
+  return true;
+}
+
 }  // namespace
 
 esp_err_t init() {
@@ -47,13 +71,7 @@ esp_err_t init() {
   ESP_RETURN_ON_ERROR(add(0x51, s_rtc), kTag, "pcf8563");
   // The PCF8563 puts out 32 kHz after power-up, into a 10K pull-up: about 0.16 mA for nothing.
   if (!pcf8563_disable_clkout(s_rtc)) ESP_LOGW(kTag, "RTC clock output not disabled");
-  // The IMU isn't used: accelerometer and gyroscope to power-down (CTRL1_XL, CTRL2_G), whatever earlier firmware set.
-  i2c_master_dev_handle_t imu;
-  if (add(0x6A, imu) == ESP_OK) {
-    const uint8_t off[][2] = {{0x10, 0x00}, {0x11, 0x00}};
-    for (const auto &w : off) i2c_master_transmit(imu, w, 2, kTimeoutMs);
-    i2c_master_bus_rm_device(imu);
-  }
+  if (add(0x6A, s_imu) != ESP_OK || !imu_setup()) ESP_LOGW(kTag, "No IMU: the layout won't follow the rotation");
   uint16_t design = 0;
   if (gauge_word(0x3C, design) && design != 7500)
     ESP_LOGW(kTag, "Gauge design capacity %u, not the stock 7500: battery figures may be off", design);
@@ -89,5 +107,26 @@ bool rtc_write(std::time_t utc) {
   gmtime_r(&utc, &t);
   return pcf8563_set_time(s_rtc, t);
 }
+
+}  // namespace sensors
+
+namespace sensors {
+
+bool gravity(float &x, float &y, float &z) {
+  uint8_t b[6];
+  if (!imu_reg(0x28, b, sizeof b)) return false;  // OUTX_L_XL ... OUTZ_H_XL
+  constexpr float kG = 0.061f / 1000.0f;           // per LSB at +-2 g
+  x = float(int16_t(b[0] | b[1] << 8)) * kG;
+  y = float(int16_t(b[2] | b[3] << 8)) * kG;
+  z = float(int16_t(b[4] | b[5] << 8)) * kG;
+  return true;
+}
+
+void clear_rotation_interrupt() {
+  uint8_t src;
+  imu_reg(0x1D, &src, 1);  // D6D_SRC: reading it releases INT1
+}
+
+bool imu_ready() { return s_imu != nullptr; }
 
 }  // namespace sensors

@@ -31,6 +31,7 @@
 #include "secrets.h"
 #include "sensors.h"
 #include "store.h"
+#include "tilt.h"
 #include "touch.h"
 #include "ui.h"
 #include "weather.h"
@@ -163,9 +164,20 @@ void follow_date(ui::Screen &w, const std::tm &lt) {
   w.weekday = uint8_t(lt.tm_wday);
 }
 
+// Which way up the Sticky hangs (tilt.h), and releases the IMU's rotation interrupt so a next turn can wake it.
+uint8_t rotation(uint8_t current) {
+  float x, y, z;
+  if (!sensors::gravity(x, y, z)) return current;
+  sensors::clear_rotation_interrupt();
+  const uint8_t r = sticky::rotation_from_gravity(x, y, z, current);
+  if (r != current) ESP_LOGI(kTag, "Gravity %.2f %.2f %.2f: rotation %d", x, y, z, r);
+  return r;
+}
+
 // The fields that follow the clock and the fetched data. Weer: the clock shows while awake, and while asleep only in
 // its hours. Agenda: today and the agenda's version.
 void follow(ui::Screen &w, bool awake) {
+  w.rotation = rotation(w.rotation);
   const std::time_t t = now();
   const std::tm lt = local(t);
   if (w.view == ui::View::Agenda) {
@@ -440,13 +452,14 @@ void print_battery_history() {
 // --- The app ---------------------------------------------------------------------------------------------------
 
 void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
-  const bool by_user = ext1 != 0;
+  const bool turned = ext1 & (1ULL << pin::kImuInt);
+  const bool by_user = (ext1 & ~(1ULL << pin::kImuInt)) != 0;
   const bool cold = !board::woke_from_deep_sleep();
   if (cold) {
     s = {};
     print_battery_history();
   }
-  ESP_LOGI(kTag, "%s, USB %s", cold ? "Cold boot" : by_user ? "Woken by input" : "Woken by the timer",
+  ESP_LOGI(kTag, "%s, USB %s", cold ? "Cold boot" : by_user ? "Woken by input" : turned ? "Woken by a turn" : "Woken by the timer",
            board::usb_powered() ? "on" : "off");
 
   // The RC clock that times deep sleep drifts, so a timer wake can come early, by several seconds after an hour.

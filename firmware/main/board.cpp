@@ -69,7 +69,7 @@ esp_err_t init() {
   output(pin::kTouchReset, 0);
 
   gpio_config_t in = {};
-  in.pin_bit_mask = (1ULL << pin::kUsbPower);
+  in.pin_bit_mask = (1ULL << pin::kUsbPower) | (1ULL << pin::kImuInt);
   in.mode = GPIO_MODE_INPUT;
   gpio_config(&in);
   in.pin_bit_mask = (1ULL << pin::kButtonAi) | (1ULL << pin::kButtonUp) | (1ULL << pin::kButtonDown);
@@ -126,6 +126,12 @@ void deep_sleep(uint64_t sleep_us) {
     rtc_gpio_pullup_en(b);
     rtc_gpio_pulldown_dis(b);
     low_mask |= 1ULL << b;
+  }
+  // The IMU's rotation interrupt, push-pull and latched: only when idle (high), or it would wake the chip at once.
+  if (gpio_get_level(pin::kImuInt) == 1) {
+    rtc_gpio_pullup_dis(pin::kImuInt);
+    rtc_gpio_pulldown_dis(pin::kImuInt);
+    low_mask |= 1ULL << pin::kImuInt;
   }
   if (low_mask != 0) ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(low_mask, ESP_EXT1_WAKEUP_ANY_LOW));
   if (sleep_us > 0) esp_sleep_enable_timer_wakeup(sleep_us);

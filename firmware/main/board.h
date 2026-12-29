@@ -15,6 +15,7 @@ constexpr gpio_num_t kUsbPower = GPIO_NUM_9;    // high while USB (external) pow
 constexpr gpio_num_t kChargeEnable = GPIO_NUM_39;  // active low
 constexpr gpio_num_t kSensorScl = GPIO_NUM_0;   // I2C1: SHT40, IMU, PCF8563, BQ27220
 constexpr gpio_num_t kSensorSda = GPIO_NUM_1;
+constexpr gpio_num_t kImuInt = GPIO_NUM_7;     // the IMU's INT1: active low, the rotation interrupt (sensors.cpp)
 constexpr gpio_num_t kTouchScl = GPIO_NUM_2;    // I2C0: GT911
 constexpr gpio_num_t kTouchSda = GPIO_NUM_3;
 constexpr gpio_num_t kTouchInt = GPIO_NUM_21;
@@ -46,7 +47,7 @@ bool usb_powered();
 bool woke_from_deep_sleep();
 
 // Holds the power latch through deep sleep, with every peripheral rail off, and enters it.
-// Wakes on any button, and on the timer if sleep_us > 0.
+// Wakes on any button, on a turn of the Sticky (pin::kImuInt) and on the timer if sleep_us > 0.
 [[noreturn]] void deep_sleep(uint64_t sleep_us);
 
 }  // namespace board

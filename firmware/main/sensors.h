@@ -1,4 +1,5 @@
-// The sensor bus: SHT40 (room temperature, for the panel's waveform), BQ27220 (battery) and PCF8563 (clock).
+// The sensor bus: SHT40 (room temperature, for the panel's waveform), BQ27220 (battery), PCF8563 (clock) and
+// LSM6DS3TR-C (which way up the Sticky hangs).
 #pragma once
 
 #include <cstdint>
@@ -26,5 +27,11 @@ bool battery(Battery &out);
 // The PCF8563 in UTC. False if its clock lost integrity (low-voltage flag) or the bus failed.
 bool rtc_read(std::time_t &utc);
 bool rtc_write(std::time_t utc);
+
+// The accelerometer, in g. Its 4D orientation interrupt (pin::kImuInt, active low) wakes the chip when the Sticky is
+// turned; clear_rotation_interrupt() releases it.
+bool gravity(float &x, float &y, float &z);
+void clear_rotation_interrupt();
+bool imu_ready();
 
 }  // namespace sensors
