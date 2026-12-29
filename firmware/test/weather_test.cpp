@@ -69,7 +69,7 @@ TEST(parses_open_meteo_sample) {
   CHECK_NEAR(a.feels_like_c, 4.8, 1e-4);
   CHECK(!a.rain && !a.heavy_rain && !a.snow);
   CHECK_STR(sky_id(sky_now(w)), "bewolkt");
-  CHECK_STR(sky_id(sky_later(w, kOffset)), "beetje_regen");  // the hours 15:00-21:00: codes 2,1,3,3,3,51
+  CHECK_STR(sky_id(sky_later(w, kOffset)), "bewolkt");  // the hours 15:00-19:00: codes 2,1,3,3 (then 3,51)
 }
 
 TEST(rejects_incomplete_open_meteo) {
@@ -143,12 +143,12 @@ TEST(muts_needs_cold_on_the_screen) {
   CHECK_STR(clothes(advise(w)), "winterjas,muts,schoenen");
 }
 
-TEST(coldest_feels_like_within_three_hours) {
+TEST(coldest_feels_like_within_four_hours) {
   Weather w = flat(15);
-  w.hours[3].feels_like_c = 3;  // 17:00, starts before 17:45: counts
+  w.hours[4].feels_like_c = 3;  // 18:00, before 18:45: counts
   CHECK_STR(outfit_id(advise(w).outfit), "winterjas");
   w = flat(15);
-  w.hours[4].feels_like_c = 3;  // 18:00: after the window
+  w.hours[5].feels_like_c = 3;  // 19:00: after the window
   CHECK_STR(outfit_id(advise(w).outfit), "dunne_jas");
   w = flat(15);
   w.feels_like_c = -3;  // the current value counts too
@@ -175,10 +175,10 @@ TEST(rain_thresholds) {
   w = flat(15);
   w.hours[0].precipitation_mm = 5;  // 14:00: the rain of 13:00-14:00, before now
   CHECK(!advise(w).rain);
-  w.hours[4].precipitation_probability = 90;  // 18:00: 17:00-18:00, overlaps the window up to 17:45
+  w.hours[5].precipitation_probability = 90;  // 19:00: 18:00-19:00, overlaps the window up to 18:45
   CHECK(advise(w).rain);
   w = flat(15);
-  w.hours[5].precipitation_probability = 90;  // 19:00: 18:00-19:00, after the window
+  w.hours[6].precipitation_probability = 90;  // 20:00: 19:00-20:00, after the window
   CHECK(!advise(w).rain);
 }
 
@@ -259,12 +259,12 @@ TEST(wmo_table) {
   CHECK_STR(sky_id(Sky::VeelRegen), "veel_regen");
 }
 
-TEST(later_is_worst_of_next_six_hours) {
+TEST(later_is_worst_of_next_four_hours) {
   Weather w = flat(10);
   w.weather_code = 0;
   w.hours[1].weather_code = 95;  // 14:00-15:00, the current hour: does not count
-  w.hours[7].weather_code = 63;  // 20:00-21:00, starts within 6 hours
-  w.hours[8].weather_code = 95;  // 21:00-22:00, too far
+  w.hours[5].weather_code = 63;  // 18:00-19:00, starts within 4 hours
+  w.hours[6].weather_code = 95;  // 19:00-20:00, too far
   CHECK_STR(sky_id(sky_now(w)), "zon");
   CHECK_STR(sky_id(sky_later(w, kOffset)), "veel_regen");
 }

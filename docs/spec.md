@@ -32,13 +32,13 @@ The screen shows, in order of importance:
 1. **What to wear**: one Pokémon dressed in that outfit (big), plus a row of big clothing icons with a one-word Dutch label under each (for the older boy to read aloud).
 2. **The time**, big ("07:42"), plus a short date ("ma 28 dec"). The family is always in a hurry.
 3. **The outside temperature**, big ("8°").
-4. **The forecast, very simply**: an icon for now and one for later today (sun, partly cloudy, cloudy, a little rain, lots of rain, thunder, snow, fog), e.g. "nu" and "straks".
+4. **The forecast, very simply**: an icon for now and one for the next 4 hours of today, the worst weather in them (sun, partly cloudy, cloudy, a little rain, lots of rain, thunder, snow, fog), e.g. "nu" and "straks".
 
 The characters rotate daily (day-of-year mod their number, in sorted folder order under `assets/pokemon/`): the original mascots Bolle the bear (`beer`), Kiki the bunny (`konijn`) and Dirk the dinosaur (`dino`), each drawn in all 8 outfits, and Pikachu, Bulbasaur and Squirtle. OpenAI's image filter refuses to draw the Pokémon, so they appear as their official artwork without outfits (`<name>/default.png`); on their days the clothing icons alone say what to wear. That artwork is for the family's private use and is not in the repo: `uv run tools/generate_art.py official` downloads it for a local build; without it the three mascots rotate. A character folder's `<outfit>.png` is used when it exists, else its `default.png`.
 
 ### What to wear (Dutch kids, Haarlem wind)
 
-Use the **feels-like** (apparent) temperature over the period they're outside (now through the next ~3 hours, taking the coldest). Dutch children are used to cool weather: 15 °C is a light jacket, not a winter coat.
+Use the **feels-like** (apparent) temperature over the period they're outside (now through the next 4 hours, about a school morning, taking the coldest). Dutch children are used to cool weather: 15 °C is a light jacket, not a winter coat.
 
 | Feels like | Outfit id | Clothes shown |
 |---|---|---|
@@ -52,7 +52,7 @@ Use the **feels-like** (apparent) temperature over the period they're outside (n
 A **muts** only when the actual temperature (the one on the screen) is ≤ 3 °C or the feels-like temperature ≤ 0 °C: Haarlem's wind easily brings the feels-like temperature below 4 °C at 9 °C, and nobody wears a hat then. **Sjaal and wanten** only below −2 °C feels-like.
 
 Overrides:
-- **Rain** expected while outside (≥ 50 % probability or ≥ 0.3 mm/h in the next 3 h): outfit `regen` (regenjas + regenlaarzen) when the feels-like temperature is ≥ 4 °C. Below that, keep the cold outfit with regenlaarzen instead of schoenen (`ijskoud` drops the sjaal to make room) and a rain icon.
+- **Rain** expected while outside (≥ 50 % probability or ≥ 0.3 mm/h in the next 4 h): outfit `regen` (regenjas + regenlaarzen) when the feels-like temperature is ≥ 4 °C. Below that, keep the cold outfit with regenlaarzen instead of schoenen (`ijskoud` drops the sjaal to make room) and a rain icon.
 - **Heavy rain** (≥ 2 mm/h): regenlaarzen always.
 - **Snow**: outfit `sneeuw`: winterjas, muts and wanten by the rules above, snowboots.
 

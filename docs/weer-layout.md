@@ -69,7 +69,7 @@ x: 0        336                                        792 800
 | Temperature "8°" | `336, 180, 208, 150` | Nunito Black 96, left-aligned, vertically centred on the icon row (baseline y 290). The actual (not feels-like) temperature, rounded, with an ASCII `-` for negatives. "-12°" is 196 px wide and still fits. |
 | Weather now icon | `548, 180, 120, 120` | `assets/weather/<id>.png` |
 | "nu" label | `548, 302, 120, 30` | Nunito ExtraBold 26, centred under the icon |
-| Weather later icon | `672, 180, 120, 120` | for the worst weather in the coming ~6 h of today |
+| Weather later icon | `672, 180, 120, 120` | for the worst weather in the next 4 h of today |
 | "straks" label | `672, 302, 120, 30` | Nunito ExtraBold 26, centred |
 | Clothing row | `336, 344, 456, 136` | 96×96 icons at y 344, label baseline y 464 |
 

@@ -25,6 +25,9 @@ struct Hour {
 
 constexpr size_t kMaxHours = 12;
 
+// How far ahead "straks" and the clothes look: about a school morning, from leaving the house.
+constexpr int kAheadHours = 4;
+
 struct Weather {
   int64_t time;  // unix seconds of Open-Meteo's "current" block
   float temperature_c;
@@ -40,7 +43,7 @@ extern const char kOpenMeteoQuery[];
 // Parses the JSON body of https://api.open-meteo.com/v1/forecast?<kOpenMeteoQuery>. False if a field is missing.
 bool parse_open_meteo(const char *json, size_t len, Weather &out);
 
-// "nu": the current weather code. "straks": the worst sky over the hours that start after now and within 6 hours,
+// "nu": the current weather code. "straks": the worst sky over the hours that start after now and within kAheadHours,
 // only those of the same local day (utc_offset_s), unless none are left today.
 Sky sky_now(const Weather &w);
 Sky sky_later(const Weather &w, int utc_offset_s);
@@ -65,7 +68,7 @@ struct Advice {
   bool rain, heavy_rain, snow;
 };
 
-// The spec's table: the coldest feels-like temperature from now through the next 3 hours, with the rain, heavy rain
+// The spec's table: the coldest feels-like temperature from now through the next kAheadHours, with the rain, heavy rain
 // and snow overrides over the same time, and the clothing row (a muts also needs the current temperature <= 3 C
 // or feels-like <= 0 C).
 Advice advise(const Weather &w);

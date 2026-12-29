@@ -101,14 +101,14 @@ Sky sky_now(const Weather &w) { return sky_from_wmo(w.weather_code); }
 
 Sky sky_later(const Weather &w, int utc_offset_s) {
   // An hourly weather code describes the hour before its time (Open-Meteo), so "later" is every such hour that
-  // starts after now and within 6 hours.
+  // starts after now and within kAheadHours.
   const int64_t today = local_day(w.time, utc_offset_s);
   bool any_today = false, any = false;
   Sky worst_today = Sky::Zon, worst = Sky::Zon;
   for (size_t i = 0; i < w.hour_count; i++) {
     const Hour &h = w.hours[i];
     const int64_t start = h.time - 3600;
-    if (start <= w.time || start >= w.time + 6 * 3600 || h.weather_code < 0) continue;
+    if (start <= w.time || start >= w.time + kAheadHours * 3600 || h.weather_code < 0) continue;
     const Sky sky = sky_from_wmo(h.weather_code);
     if (!any || sky > worst) worst = sky;
     any = true;
@@ -148,11 +148,11 @@ Advice advise(const Weather &w) {
   for (size_t i = 0; i < w.hour_count; i++) {
     const Hour &h = w.hours[i];
     // Open-Meteo: the apparent temperature is the value at h.time; precipitation, its probability, snowfall and the
-    // precipitation part of the weather code cover the hour before h.time. Outside is now through now + 3 h.
+    // precipitation part of the weather code cover the hour before h.time. Outside is now through now + kAheadHours.
     if (h.time <= w.time) continue;
-    if (h.time <= w.time + 3 * 3600 && !std::isnan(h.feels_like_c) && h.feels_like_c < coldest)
+    if (h.time <= w.time + kAheadHours * 3600 && !std::isnan(h.feels_like_c) && h.feels_like_c < coldest)
       coldest = h.feels_like_c;
-    if (h.time - 3600 >= w.time + 3 * 3600) continue;
+    if (h.time - 3600 >= w.time + kAheadHours * 3600) continue;
     a.rain = a.rain || h.precipitation_probability >= 50 || h.precipitation_mm >= 0.3f;
     a.heavy_rain = a.heavy_rain || h.precipitation_mm >= 2.0f;
     a.snow = a.snow || h.snowfall_cm > 0 || is_snow_code(h.weather_code);
