@@ -72,8 +72,8 @@ These thresholds live in one pure C++ function with host unit tests.
 
 The family calendar ("Familie" in Nextcloud): what's on today, big, and the week at a glance, so the older boy can look ahead. Events carry an icon the boys recognise (gym, birthday, holiday, ...); the homelab picks it from an emoji at the start of the event's title, or from its words.
 
-1. It opens on **today**: "Vandaag" and the date, then today's events (at most 4): an icon, the time if it has one, and the title. Nothing on: "Niks op de agenda".
-2. Below, **the week strip**: Monday to Sunday of this week, each day with its date and up to four small icons; today is marked black, the day shown above has a frame.
+1. It opens on **today**: "Vandaag" and the date, then today's events (at most 6): an icon, the time if it has one, and the title. Nothing on: "Niks op de agenda".
+2. Below, **the week strip**: Monday to Sunday of this week, each day with its date and its events as small icons (with "+N" when they don't all fit); today is marked black, the day shown above has a frame.
 3. **Tap a day** in the strip to see it above ("Morgen", "Donderdag", ...). The arrow at the strip's edge shows next week (and back). UP/DOWN step a day back or forward, within this week and next week; AI opens the menu; a tap above the strip too.
 4. After 60 s without input it goes back to today, and on battery it sleeps showing today.
 5. **Fetched** every half hour from 06:00 to 20:30 while the Agenda is the active app (an asleep Sticky wakes for it), and when it is opened if the last fetch is over 30 minutes old. At midnight it wakes to move today along. No agenda yet: "Nog geen agenda".
@@ -94,7 +94,7 @@ The same service serves the agenda:
 
 | Method, path | Body / response |
 |---|---|
-| `GET /api/agenda` | → `200 {"start": "2026-12-28", "days": [{"date": "2026-12-28", "events": [{"title": "Noam gym", "icon": "gym", "time": null}, {"title": "Tandarts", "icon": "dokter", "time": "08:30"}]}, …]}`: exactly 14 consecutive days from `start`, the Monday of this week (Europe/Amsterdam). Per day at most 4 events: all-day ones first, then by start time; `time` is `"HH:MM"` or `null` (all day); an event of several days is on each of them. `title` has at most 24 characters, no emoji, nothing outside Latin-1. `icon` is one of `gym zwemmen verjaardag kerst pasen koningsdag oud_en_nieuw sinterklaas vakantie feest hart voetbal muziek dokter school logeren uitje ster`; the device shows `ster` for one it doesn't know. `502 {"error": "calendar_unavailable"}` when Nextcloud doesn't answer. |
+| `GET /api/agenda` | → `200 {"start": "2026-12-28", "days": [{"date": "2026-12-28", "events": [{"title": "Noam gym", "icon": "gym", "time": null}, {"title": "Tandarts", "icon": "dokter", "time": "08:30"}]}, …]}`: exactly 14 consecutive days from `start`, the Monday of this week (Europe/Amsterdam). Per day at most 6 events (the device keeps no more): all-day ones first, then by start time; `time` is `"HH:MM"` or `null` (all day); an event of several days is on each of them. `title` has at most 24 characters, no emoji, nothing outside Latin-1. `icon` is one of `gym zwemmen verjaardag kerst pasen koningsdag oud_en_nieuw sinterklaas vakantie feest hart voetbal muziek dokter school logeren uitje ster`; the device shows `ster` for one it doesn't know. `502 {"error": "calendar_unavailable"}` when Nextcloud doesn't answer. |
 
 The service transcribes Dutch speech (OpenAI), keeps it fit for children (moderation plus a system prompt; adventure, spooky things and silly toilet humour are fine, blood and gore are not), generates a black-and-white artwork with no text in a bold style the child names or a random one (linocut, ink brush, comic, cut paper, charcoal, folk art, poster) (OpenAI image model, landscape), and converts it to the PNG above. It keeps the last 10 drawings on disk.
 

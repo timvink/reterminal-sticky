@@ -62,11 +62,19 @@ void fake_agenda() {
     add_event(w + 3, "Noam gym", I::Gym);
   }
   add_event(9, "Zwemles Adam", I::Zwemmen, 16 * 60);
+  // A busy day: six, the most a day holds.
+  add_event(2, "Oma jarig", I::Verjaardag);
+  add_event(2, "Noam naar de dokter", I::Dokter, 9 * 60);
+  add_event(2, "Pianoles Adam", I::Muziek, 13 * 60 + 30);
+  add_event(2, "Zwemmen", I::Zwemmen, 15 * 60);
+  add_event(2, "Etentje bij de buren", I::Uitje, 18 * 60);
 }
 
 
-void write_bmp(const std::string &path, const uint8_t *frame, bool mono) {
-  std::vector<uint8_t> grey(800 * 480);
+// Upright for the viewer: the panel's pixels turned back by the screen's rotation (sticky::Canvas).
+void write_bmp(const std::string &path, const uint8_t *frame, bool mono, int rotation) {
+  std::vector<uint8_t> panel(800 * 480);
+  std::vector<uint8_t> &grey = panel;
   if (mono) {
     std::vector<uint8_t> m(sticky::Canvas::kMonoBytes);
     sticky::Canvas(const_cast<uint8_t *>(frame)).to_mono(m.data());
@@ -74,14 +82,25 @@ void write_bmp(const std::string &path, const uint8_t *frame, bool mono) {
   } else {
     for (int i = 0; i < 800 * 480; ++i) grey[i] = uint8_t((frame[i / 4] >> (6 - 2 * (i % 4)) & 3) * 85);
   }
+  const bool portrait = rotation & 1;
+  const int w = portrait ? 480 : 800, h = portrait ? 800 : 480;
+  auto at = [&](int x, int y) {  // the viewer's (x, y) on the panel, as Canvas::to_panel
+    switch (rotation & 3) {
+      case 1: return panel[size_t(479 - x) * 800 + size_t(y)];
+      case 2: return panel[size_t(479 - y) * 800 + size_t(799 - x)];
+      case 3: return panel[size_t(x) * 800 + size_t(799 - y)];
+      default: return panel[size_t(y) * 800 + size_t(x)];
+    }
+  };
   FILE *f = fopen(path.c_str(), "wb");
-  const uint32_t data = 800 * 480 * 3, size = 54 + data;
+  const uint32_t data = uint32_t(w * h * 3), size = 54 + data;
   const uint8_t header[54] = {'B', 'M', uint8_t(size), uint8_t(size >> 8), uint8_t(size >> 16), uint8_t(size >> 24),
-                              0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 0x20, 0x03, 0, 0, 0xE0, 0x01, 0, 0, 1, 0, 24, 0};
+                              0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, uint8_t(w), uint8_t(w >> 8), 0, 0, uint8_t(h),
+                              uint8_t(h >> 8), 0, 0, 1, 0, 24, 0};
   fwrite(header, 1, 54, f);
-  for (int y = 479; y >= 0; --y)
-    for (int x = 0; x < 800; ++x) {
-      const uint8_t v = grey[y * 800 + x];
+  for (int y = h - 1; y >= 0; --y)
+    for (int x = 0; x < w; ++x) {
+      const uint8_t v = at(x, y);
       const uint8_t px[3] = {v, v, v};
       fwrite(px, 1, 3, f);
     }
@@ -117,6 +136,7 @@ int main(int argc, char **argv) {
   sticky::Canvas c(frame);
   struct Shot { const char *name; ui::Screen s; };
   std::vector<Shot> shots;
+  std::vector<std::string> names;  // of the portrait shots
   ui::Screen base = {};
   base.year = 2026; base.month = 12; base.day = 28; base.weekday = 1; base.hour = 7; base.minute = 42;
   const struct { const char *name; ui::Weather w; int character; } weers[] = {
@@ -152,6 +172,7 @@ int main(int argc, char **argv) {
       {"agenda-morgen", 28, 1},
       {"agenda-volgende-week", 29, 8},  // Wednesday next week
       {"agenda-leeg", 29, 12},          // nothing on that day
+      {"agenda-druk", 29, 1},           // six
   };
   for (const auto &a : agendas) {
     ui::Screen s = base;
@@ -173,11 +194,26 @@ int main(int argc, char **argv) {
   ui::Screen nothing = base;
   nothing.view = ui::View::Agenda;
   shots.push_back({"agenda-geen", nothing});
-  for (const Shot &shot : shots) {
-    store::s_has_agenda = std::string(shot.name) != "agenda-geen";
-    ui::render(shot.s, c);
-    write_bmp(out + "/" + shot.name + ".bmp", frame, false);
-    write_bmp(out + "/" + shot.name + "-bw.bmp", frame, true);
+  // Every screen again in portrait (turned a quarter clockwise), and a few the other way round.
+  const size_t landscape = shots.size();
+  for (size_t i = 0; i < landscape; ++i) {
+    Shot p = shots[i];
+    p.s.rotation = 1;
+    shots.push_back({nullptr, p.s});
+    names.push_back(std::string(shots[i].name) + "-staand");
+  }
+  for (size_t i : {size_t(0), size_t(9)}) {
+    Shot p = shots[i];
+    p.s.rotation = 3;
+    shots.push_back({nullptr, p.s});
+    names.push_back(std::string(shots[i].name) + "-staand-andersom");
+  }
+  for (size_t i = 0; i < shots.size(); ++i) {
+    const std::string name = i < landscape ? shots[i].name : names[i - landscape];
+    store::s_has_agenda = name.rfind("agenda-geen", 0) != 0;
+    ui::render(shots[i].s, c);
+    write_bmp(out + "/" + name + ".bmp", frame, false, shots[i].s.rotation);
+    write_bmp(out + "/" + name + "-bw.bmp", frame, true, shots[i].s.rotation);
   }
   printf("%zu screens in %s\n", shots.size(), out.c_str());
 }

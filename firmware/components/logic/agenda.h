@@ -1,5 +1,5 @@
 // The family calendar from the homelab's GET /api/agenda (docs/spec.md, "Agenda"): this week and next week, at most
-// four events a day. Pure C++: host-tested in firmware/test.
+// six events a day. Pure C++: host-tested in firmware/test.
 #pragma once
 
 #include <cstddef>
@@ -17,7 +17,7 @@ const char *agenda_icon_id(AgendaIcon icon);   // "ster", "gym", ...
 AgendaIcon agenda_icon_from_id(const char *id);  // unknown ids give Ster
 
 constexpr int kAgendaDays = 14;
-constexpr int kAgendaEvents = 4;
+constexpr int kAgendaEvents = 6;
 
 struct AgendaEvent {
   char title[52];   // UTF-8, at most 24 characters from the service; cut to fit

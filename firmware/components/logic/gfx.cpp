@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace sticky {
 
@@ -70,29 +71,63 @@ bool round_span(int x, int y, int w, int h, int r, int py, int &x0, int &x1) {
 
 void Canvas::clear(uint8_t level) { std::memset(buf_, (level & 3) * 0x55, kBytes); }
 
-void Canvas::set(int x, int y, uint8_t level) {
-  if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return;
+// Turned r quarter turns clockwise, the panel's bottom-left corner (r 1) or top-right corner (r 3) is the viewer's
+// top left.
+void Canvas::to_panel(int &x, int &y) const {
+  const int vx = x, vy = y;
+  switch (rotation_) {
+    case 1: x = vy; y = kHeight - 1 - vx; break;
+    case 2: x = kWidth - 1 - vx; y = kHeight - 1 - vy; break;
+    case 3: x = kWidth - 1 - vy; y = vx; break;
+    default: break;
+  }
+}
+
+void from_panel(uint8_t rotation, int &x, int &y) {
+  const int px = x, py = y;
+  switch (rotation & 3) {
+    case 1: x = Canvas::kHeight - 1 - py; y = px; break;
+    case 2: x = Canvas::kWidth - 1 - px; y = Canvas::kHeight - 1 - py; break;
+    case 3: x = py; y = Canvas::kWidth - 1 - px; break;
+    default: break;
+  }
+}
+
+void Canvas::set_panel(int x, int y, uint8_t level) {
   uint8_t &b = buf_[y * kStride + x / 4];
   const int shift = 6 - 2 * (x & 3);
   b = static_cast<uint8_t>((b & ~(3 << shift)) | ((level & 3) << shift));
 }
 
+void Canvas::set(int x, int y, uint8_t level) {
+  if (x < 0 || y < 0 || x >= width() || y >= height()) return;
+  to_panel(x, y);
+  set_panel(x, y, level);
+}
+
 uint8_t Canvas::get(int x, int y) const {
-  if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return 3;
+  if (x < 0 || y < 0 || x >= width() || y >= height()) return 3;
+  to_panel(x, y);
   return (buf_[y * kStride + x / 4] >> (6 - 2 * (x & 3))) & 3;
 }
 
 void Canvas::fill_rect(int x, int y, int w, int h, uint8_t level) {
-  const int x0 = std::max(x, 0), x1 = std::min(x + w, kWidth);
-  const int y0 = std::max(y, 0), y1 = std::min(y + h, kHeight);
+  int x0 = std::max(x, 0), x1 = std::min(x + w, width());
+  int y0 = std::max(y, 0), y1 = std::min(y + h, height());
   if (x0 >= x1 || y0 >= y1) return;
+  // A rectangle stays one on the panel: its two corners, ordered again.
+  int ax = x0, ay = y0, bx = x1 - 1, by = y1 - 1;
+  to_panel(ax, ay);
+  to_panel(bx, by);
+  x0 = std::min(ax, bx), x1 = std::max(ax, bx) + 1;
+  y0 = std::min(ay, by), y1 = std::max(ay, by) + 1;
   const uint8_t full = (level & 3) * 0x55;
   for (int py = y0; py < y1; py++) {
     int px = x0;
-    for (; px < x1 && (px & 3) != 0; px++) set(px, py, level);
+    for (; px < x1 && (px & 3) != 0; px++) set_panel(px, py, level);
     const int bytes = (x1 - px) / 4;
     std::memset(buf_ + py * kStride + px / 4, full, bytes);
-    for (px += bytes * 4; px < x1; px++) set(px, py, level);
+    for (px += bytes * 4; px < x1; px++) set_panel(px, py, level);
   }
 }
 
@@ -100,7 +135,7 @@ void Canvas::round_rect(int x, int y, int w, int h, int radius, int border, uint
                         uint8_t fill_level) {
   const int ix = x + border, iy = y + border, iw = w - 2 * border, ih = h - 2 * border;
   const int ir = std::max(radius - border, 0);
-  for (int py = std::max(y, 0); py < std::min(y + h, kHeight); py++) {
+  for (int py = std::max(y, 0); py < std::min(y + h, height()); py++) {
     int ox0, ox1;
     if (!round_span(x, y, w, h, radius, py, ox0, ox1)) continue;
     int fx0, fx1;
@@ -116,8 +151,8 @@ void Canvas::round_rect(int x, int y, int w, int h, int radius, int border, uint
 
 void Canvas::blit(const Image &img, int x, int y) {
   const int stride = (img.w + 3) / 4, mask_stride = (img.w + 7) / 8;
-  const int sx0 = std::max(0, -x), sx1 = std::min<int>(img.w, kWidth - x);
-  const int sy0 = std::max(0, -y), sy1 = std::min<int>(img.h, kHeight - y);
+  const int sx0 = std::max(0, -x), sx1 = std::min<int>(img.w, width() - x);
+  const int sy0 = std::max(0, -y), sy1 = std::min<int>(img.h, height() - y);
   for (int sy = sy0; sy < sy1; sy++) {
     const uint8_t *row = img.pixels + sy * stride;
     const uint8_t *mask = img.mask != nullptr ? img.mask + sy * mask_stride : nullptr;
@@ -129,6 +164,32 @@ void Canvas::blit(const Image &img, int x, int y) {
 }
 
 void Canvas::copy_frame(const uint8_t *frame) { std::memcpy(buf_, frame, kBytes); }
+
+void Canvas::draw_frame(const uint8_t *frame, int x, int y, int w, int h) {
+  if (w <= 0 || h <= 0) return;
+  // Error diffusion over the target rows: this row's and the next row's carried error, in 1/16 of a level unit.
+  std::vector<int> err(size_t(w) + 2), next(size_t(w) + 2);
+  for (int ty = 0; ty < h; ty++) {
+    std::fill(next.begin(), next.end(), 0);
+    const int sy0 = ty * kHeight / h, sy1 = std::max(sy0 + 1, (ty + 1) * kHeight / h);
+    for (int tx = 0; tx < w; tx++) {
+      const int sx0 = tx * kWidth / w, sx1 = std::max(sx0 + 1, (tx + 1) * kWidth / w);
+      int sum = 0;
+      for (int sy = sy0; sy < sy1; sy++)
+        for (int sx = sx0; sx < sx1; sx++) sum += (frame[sy * kStride + sx / 4] >> (6 - 2 * (sx & 3))) & 3;
+      // The mean in 1/16 level units (0 .. 48) plus the error carried here.
+      const int want = sum * 16 / ((sy1 - sy0) * (sx1 - sx0)) + err[size_t(tx) + 1] / 16;
+      const int level = std::clamp((want + 8) / 16, 0, 3);
+      const int e = want - level * 16;  // in 1/16 units; spread as 7/16, 3/16, 5/16, 1/16 (kept x16 for precision)
+      err[size_t(tx) + 2] += e * 7;
+      next[size_t(tx)] += e * 3;
+      next[size_t(tx) + 1] += e * 5;
+      next[size_t(tx) + 2] += e * 1;
+      set(x + tx, y + ty, uint8_t(level));
+    }
+    std::swap(err, next);
+  }
+}
 
 int Canvas::text_width(const Font &font, const char *utf8) { return width_n(font, utf8, std::strlen(utf8)); }
 

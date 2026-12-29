@@ -26,6 +26,7 @@ struct Weather {
 
 struct Screen {
   View view;
+  uint8_t rotation;  // quarter turns clockwise from upright landscape (sticky::Canvas): 1 and 3 are portrait
   // Weer
   Weather weather;
   uint8_t character;  // index into assets::kCharacters
@@ -46,8 +47,9 @@ struct Screen {
 
 void render(const Screen &s, sticky::Canvas &c);
 
+// Touch points are in the viewer's coordinates for s.rotation (sticky::from_panel).
 // The menu tile at a touch point, or -1.
-int menu_tile_at(int x, int y);
+int menu_tile_at(const Screen &s, int x, int y);
 
 // Agenda: a tap on the week strip picks a day or the other week; returns false for a tap elsewhere.
 bool agenda_tap(Screen &s, int x, int y);

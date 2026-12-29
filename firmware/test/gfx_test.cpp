@@ -1,4 +1,5 @@
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "check.h"
@@ -234,4 +235,81 @@ TEST(wrap_text_greedy_lines) {
   CHECK_STR(lines[1], "B");
   n = Canvas::wrap_text(kFont, "  ", 10, 3, storage, sizeof storage, lines);
   CHECK_EQ(n, 0);
+}
+
+TEST(rotation_puts_the_viewers_top_left_in_the_right_panel_corner) {
+  // Turned clockwise a quarter, the panel's left edge is on top: the viewer's top left is the panel's bottom left.
+  const struct { uint8_t r; int w, h, px, py; } cases[] = {
+      {0, 800, 480, 0, 0}, {1, 480, 800, 0, 479}, {2, 800, 480, 799, 479}, {3, 480, 800, 799, 0}};
+  for (const auto &k : cases) {
+    Frame f;
+    f.canvas.set_rotation(k.r);
+    CHECK_EQ(f.canvas.width(), k.w);
+    CHECK_EQ(f.canvas.height(), k.h);
+    f.canvas.set(0, 0, 0);
+    f.canvas.set(1, 0, 1);  // one step right for the viewer
+    Canvas panel(f.bytes.data());
+    CHECK_EQ(panel.get(k.px, k.py), 0);
+    int x = 1, y = 0;  // where the viewer's (1, 0) is on the panel: from_panel must map it back
+    for (int px = 0; px < 800; px++)
+      for (int py = 0; py < 480; py++)
+        if (panel.get(px, py) == 1) x = px, y = py;
+    from_panel(k.r, x, y);
+    CHECK_EQ(x, 1);
+    CHECK_EQ(y, 0);
+    CHECK_EQ(f.canvas.get(1, 0), 1);
+    CHECK_EQ(f.canvas.get(k.w, 0), 3);  // outside
+  }
+}
+
+TEST(rotated_fill_rect_matches_set) {
+  for (uint8_t r = 0; r < 4; r++) {
+    Frame a, b;
+    a.canvas.set_rotation(r);
+    b.canvas.set_rotation(r);
+    a.canvas.fill_rect(5, 7, 13, 21, 1);
+    a.canvas.fill_rect(-3, 470, 40, 400, 2);  // clipped
+    for (int y = 7; y < 28; y++)
+      for (int x = 5; x < 18; x++) b.canvas.set(x, y, 1);
+    for (int y = 470; y < 870; y++)
+      for (int x = -3; x < 37; x++) b.canvas.set(x, y, 2);
+    CHECK(a.bytes == b.bytes);
+  }
+}
+
+TEST(from_panel_inverts_every_rotation) {
+  for (uint8_t r = 0; r < 4; r++) {
+    Frame f;
+    f.canvas.set_rotation(r);
+    const int w = f.canvas.width(), h = f.canvas.height();
+    for (const auto &p : {std::pair{0, 0}, std::pair{w - 1, h - 1}, std::pair{123, 45}}) {
+      f.canvas.clear();
+      f.canvas.set(p.first, p.second, 0);
+      Canvas panel(f.bytes.data());
+      for (int py = 0; py < 480; py++)
+        for (int px = 0; px < 800; px++)
+          if (panel.get(px, py) == 0) {
+            int x = px, y = py;
+            from_panel(r, x, y);
+            CHECK_EQ(x, p.first);
+            CHECK_EQ(y, p.second);
+          }
+    }
+  }
+}
+
+TEST(draw_frame_scales_and_keeps_flat_levels) {
+  Frame src;
+  src.canvas.fill_rect(0, 0, 400, 480, 0);  // left half black, right half white
+  Frame f;
+  f.canvas.set_rotation(1);
+  f.canvas.draw_frame(src.bytes.data(), 0, 100, 480, 288);
+  CHECK_EQ(f.canvas.get(10, 150), 0);
+  CHECK_EQ(f.canvas.get(470, 150), 3);
+  CHECK_EQ(f.canvas.get(10, 99), 3);  // outside the rect untouched
+  // A flat grey stays that grey.
+  src.canvas.fill_rect(0, 0, 800, 480, 2);
+  f.canvas.draw_frame(src.bytes.data(), 0, 0, 480, 288);
+  for (int y = 0; y < 288; y += 37)
+    for (int x = 0; x < 480; x += 41) CHECK_EQ(f.canvas.get(x, y), 2);
 }

@@ -29,12 +29,15 @@ TEST(parses_agenda) {
       R"({"title":"Noam gym","icon":"gym","time":null},)"
       R"({"title":"Tandarts Zoë","icon":"dokter","time":"08:30"},)"
       R"({"title":"Vreemd","icon":"raket","time":"25:00"},)"
+      R"({"title":"Vijf","icon":"ster","time":null},)"
+      R"({"title":"Zes","icon":"ster","time":null},)"
       R"({"title":"Te veel","icon":"ster","time":null})");
   Agenda a;
   CHECK(parse_agenda(json.data(), json.size(), a));
   CHECK_EQ(a.start, days_from_civil(2026, 12, 28));
   const AgendaDay &d = a.days[0];
-  CHECK_EQ(d.count, 4);  // the fifth is dropped
+  CHECK_EQ(d.count, kAgendaEvents);  // the seventh is dropped
+  CHECK_STR(d.events[5].title, "Zes");
   CHECK_STR(d.events[0].title, "Kerstvakantie");
   CHECK(d.events[0].icon == AgendaIcon::Vakantie);
   CHECK_EQ(d.events[0].minute, -1);

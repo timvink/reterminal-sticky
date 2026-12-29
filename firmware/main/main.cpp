@@ -188,6 +188,7 @@ void follow(ui::Screen &w, bool awake) {
 // the menu, Tekenen's notes or picking a day in the Agenda; opening an app gets one, which also cleans up after the
 // menu.
 bool needs_full(const ui::Screen &from, const ui::Screen &to) {
+  if (from.rotation != to.rotation) return true;  // every pixel moves
   if (from.view != to.view) return to.view != ui::View::Menu && !(to.view == ui::View::Tekenen && to.note != ui::Note::None);
   switch (to.view) {
     case ui::View::Weer:
@@ -531,6 +532,7 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
       Input in = buttons.poll();
       int x, y;
       if (in.kind == Input::None && interactive && touch::poll_tap(x, y)) {
+        sticky::from_panel(want.rotation, x, y);  // to the coordinates the screen is drawn in
         in.kind = Input::Tap;
         in.x = x;
         in.y = y;
@@ -560,7 +562,7 @@ void run(esp_sleep_wakeup_cause_t cause, uint64_t ext1) {
       last_input = esp_timer_get_time();
       if (in.kind == Input::Tap) {  // a touch opens the menu; in the menu it opens a tile; the Agenda's week strip
         if (want.view == ui::View::Menu) {
-          const int tile = ui::menu_tile_at(in.x, in.y);
+          const int tile = ui::menu_tile_at(want, in.x, in.y);
           if (tile >= 0) open_app(want, ui::View(tile));
         } else if (want.view != ui::View::Agenda || !ui::agenda_tap(want, in.x, in.y)) {
           open_menu(want);

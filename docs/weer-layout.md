@@ -1,6 +1,6 @@
 # Screen layouts (Weer, menu, Agenda, Tekenen)
 
-The contract between the art (`tools/generate_art.py`, `assets/`) and the firmware. All coordinates are in pixels on the 800×480 landscape frame, origin top left, rectangles as `x, y, w, h`. Mockups rendered from the real assets: `docs/mockups/`.
+The contract between the art (`tools/generate_art.py`, `assets/`) and the firmware. All coordinates are in pixels as the viewer sees the screen, origin top left, rectangles as `x, y, w, h`: 800×480 held landscape, 480×800 held portrait ([Portrait](#portrait)). Mockups rendered from the real assets: `docs/mockups/`.
 
 ## Characters: original mascots, not Pokémon
 
@@ -151,17 +151,54 @@ The day shown above (today unless a day was picked), the week strip below. Witho
 |---|---|---|
 | Day | baseline `24, 72` | Nunito Black 64: "Vandaag", "Morgen", "Gisteren", else the day's name ("Donderdag") |
 | Date | right-aligned at x 776, baseline 68 | Nunito ExtraBold 36: "do 31 dec" |
+| 5–6 events | two columns of three rows: cells at x 24 / 412, y 94 / 160 / 226, 372 × 66 | small icon 48×48 at `x, y + 9`; from `x + 60`, baseline `y + 42`/`44`: the time (ExtraBold 22) then the title (Bold 28), cut with "…" |
 | 1–2 events | rows at y 96 and 196, 96 high | icon 96×96 at x 24 (`assets/agenda/<icon>.png`); from x 136, baseline row `y + 62`: the time ("14:15", ExtraBold 36) then the title (ExtraBold 40), cut with "…" at x 776 |
 | 3–4 events | a 2×2 grid: cells at x 24 / 412, y 96 / 196 | icon 96×96; from cell `x + 108`: the time (ExtraBold 22, baseline `y + 26`), then the title (Bold 28, at most two lines in 256 px, line height 32, first baseline `y + 56`, or `y + 42` without a time) |
 | No events | centred, baseline 214 | ExtraBold 40: "Niks op de agenda" |
 | Rule | `0, 298, 800, 3` | black |
 | Week strip | 7 columns of 103 px from x 40, from y 306 | the week (Monday–Sunday) of the day shown |
 | Column label | centred, baseline 337 | ExtraBold 22: "ma 28". Today: white on a black box (`x + 10, 314, 83, 30`); days before today in dark grey |
-| Column icons | 48×48, 2×2 at column centre `−50 / +2`, y 352 / 404; one alone in its row centred (`−24`) | `assets/agenda_klein/<icon>.png`, the day's events in order |
+| Column icons | 48×48, 2×2 at column centre `−50 / +2`, y 352 / 402; the last of an odd count centred (`−24`) | `assets/agenda_klein/<icon>.png`, the day's events in order; with more than 4, three and "+N" (Bold 28) in the fourth place |
 | Day shown | `x + 2, 306, 99, 170` | rounded frame, radius 12, 4 px black |
 | Arrow | right: tip at `792, 392`; left: tip at `8, 392` | a black triangle 24 wide, 48 high: to next week (on this week) or back (on next week) |
 
 Touch targets: a tap at y ≥ 298 picks the column's day, or the other week left of x 40 or right of x 761; a tap above the strip opens the menu.
+
+## Portrait
+
+Held upright (either way round), the screen is 480×800 and every view has its own layout; held upside down in landscape, the landscape one turned over. The firmware draws in these coordinates and `sticky::Canvas` turns them onto the panel (`rotation` in `gfx.h`); touch points are turned back with `sticky::from_panel`. A turn gets a full refresh. Mockups: `docs/mockups/*-staand-*.png`.
+
+**Weer**
+
+| Element | Rect | Notes |
+|---|---|---|
+| Clock "07:42" | centred at x 240, baseline 124 | Black 128. Hidden: the date in Black 64, centred, baseline 120 |
+| Date | centred at x 240, baseline 172 | ExtraBold 36 |
+| Temperature | `16`, baseline 266 | Black 96, left-aligned; "-12°" fits above the mascot |
+| "nu" icon, label | icon `16, 284, 120, 120`; label centred at x 76, baseline 430 | as in landscape |
+| "straks" icon, label | icon `16, 448, 120, 120`; label baseline 594 | |
+| Mascot | `156, 264, 320, 400` | |
+| Clothing row | `0, 672, 480, 128` | `n` icons in slots of `480 / n`, label baseline 790 |
+
+**Menu**: the three tiles stacked, `20, 20 / 280 / 540, 440, 240`; icon at tile `x + 20, y + 20`, label centred at tile `x + 330`, baseline `y + 138`. Touch targets are the tiles.
+
+**Agenda**
+
+| Element | Rect | Notes |
+|---|---|---|
+| Day | `16`, baseline 70 | Black 64 |
+| Date | `16`, baseline 118 | ExtraBold 36, under the day |
+| 1–4 events | rows of 108 from y 140 | icon 96×96 at x 16; from x 128 the time (ExtraBold 22, baseline `y + 26`) and the title: ExtraBold 40 on one line (baseline `y + 60`, `y + 66` under a time) if it fits 336 px, else Bold 28 in up to two lines |
+| 5–6 events | rows of 72 from y 140 | as the landscape small cells, 448 wide |
+| No events | centred, baseline 340 | "Niks op de agenda" |
+| Rule | `0, 576, 480, 3` | |
+| Week strip | 7 columns of 61 px from x 24, from y 584 | day ("di", ExtraBold 22, baseline 612) over its number (Bold 28, baseline 640); today white on black (`x + 6, 590, 49, 56`); one 48 px icon a row at y 650 / 700 / 750, with more than 3 two and "+N" |
+| Day shown | `x + 2, 584, 57, 212` | rounded frame |
+| Arrow | right: tip at `476, 692`; left: tip at `2, 692` | |
+
+Touch: as landscape, the strip from y 576; left of x 24 or right of x 451 is the other week.
+
+**Tekenen**: the message screens put the icon at `140, 150` and the message in up to three centred lines of 440 px (ExtraBold 40, first baseline 420, line height 52). A drawing (always made landscape) is scaled to the width, `0, 196, 480, 288`: each pixel the mean of its 5:3 source area, Floyd–Steinberg dithered to the 4 greys. The counter is at `376, 16, 88, 40`; the prompt under the drawing in up to three centred lines of 440 px (ExtraBold 36, first baseline 560, line height 46).
 
 ## Tekenen
 
