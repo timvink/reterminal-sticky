@@ -6,9 +6,9 @@ namespace sticky {
 
 namespace {
 
-// Where the accelerometer's axes point on this board, measured on the device: the rotation at which gravity pulls
+// Where the accelerometer's axes point on this board, checked on the device (2026-12-29): the rotation at which gravity pulls
 // along -x, +x, -y and +y.
-constexpr uint8_t kRotationFor[4] = {0, 2, 1, 3};
+constexpr uint8_t kRotationFor[4] = {2, 0, 3, 1};
 
 }  // namespace
 
